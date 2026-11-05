@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="th" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#121212" />
+    <title>Clover Cash</title>
+    <link rel="icon" href="favicon.ico" sizes="48x48" />
+    <link rel="icon" href="icon.svg" sizes="any" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="apple-touch-icon-180x180.png" />
+    <script>
+      // Apply the saved theme before first paint (mirrored by src/lib/theme.ts) to avoid a flash.
+      try {
+        var s = JSON.parse(localStorage.getItem('me2-theme'));
+        if (s) {
+          var dark = s.theme === 'system' ? matchMedia('(prefers-color-scheme: dark)').matches : s.theme === 'dark';
+          var root = document.documentElement;
+          root.classList.toggle('dark', dark);
+          var vars = dark ? s.dark : s.light;
+          for (var k in vars) root.style.setProperty(k, vars[k]);
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', dark ? '#121212' : '#f6f7f9');
+        }
+      } catch (e) {}
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

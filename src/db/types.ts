@@ -1,0 +1,165 @@
+/** All money values are integers in satang (฿1 = 100 satang). */
+export type Satang = number;
+
+export type CategoryKind = 'income' | 'expense';
+export type AccountKind = 'asset' | 'liability';
+/** 'transfer' moves money between two accounts (paymentAccountId → accountId); it is never profit. */
+export type TransactionType = 'income' | 'expense' | 'asset' | 'liability' | 'transfer';
+
+export interface Category {
+  id: string;
+  name: string;
+  /** Icon key, resolved by the icon registry in the UI. */
+  icon: string;
+  color: string;
+  kind: CategoryKind;
+  /** Auto-link: entries in this category also move this account's balance. */
+  defaultAccountId?: string;
+  /** Entries in this category are hidden from the Stats breakdown (e.g. credit top-ups); they still count toward profit. */
+  notExpense?: boolean;
+  order: number;
+  archived: boolean;
+  /**
+   * Built-in category the app uses itself (e.g. balance adjustments). Never shown in the entry
+   * pickers or Settings, but displayed normally in History.
+   */
+  system?: boolean;
+}
+
+export interface Account {
+  id: string;
+  name: string;
+  icon: string;
+  color: string;
+  kind: AccountKind;
+  openingBalance: Satang;
+  order: number;
+  archived: boolean;
+}
+
+export interface Transaction {
+  id: string;
+  type: TransactionType;
+  /** Always positive; the effect is derived from `type` and `direction`. */
+  amount: Satang;
+  /** Required for income/expense. */
+  categoryId?: string;
+  /**
+   * Where the money GOES. Optional link on income/expense (e.g. a loan payment pays the loan down,
+   * a savings deposit grows savings); required for asset/liability entries and as a transfer's To.
+   */
+  accountId?: string;
+  /**
+   * Payment method / funding source on income/expense: the asset or liability the money came FROM
+   * (expense: Cash goes down, a credit card's debt goes up) or went INTO (income). A transfer's From.
+   */
+  paymentAccountId?: string;
+  /** Only for asset/liability entries (balance-only, no effect on profit). */
+  direction?: 'increase' | 'decrease';
+  /** Epoch milliseconds. */
+  datetime: number;
+  note: string;
+  recurringId?: string;
+  /**
+   * Recorded from a bank slip: its QR bank + reference ("004:0152…"), or "ocr:<printed ref>" when the
+   * QR couldn't be read. Lets the slip reader warn when the same slip is recorded twice.
+   */
+  slipRef?: string;
+  /**
+   * Hidden from the Stats breakdown (e.g. a credit top-up). It still counts in expense totals and
+   * profit, and still moves account balances. (Field name kept for stored data.)
+   */
+  notExpense?: boolean;
+  /** Recorded from a bank slip: the other side's name (who was paid / who paid), to guess the category next time. */
+  slipParty?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6; // 0 = Sunday
+
+export type Frequency =
+  | 'daily' | 'monthly' | 'yearly' | 'every2months' | 'every3months' | 'every6months'
+  /** Only on `weekdays`. */
+  | 'weekly';
+
+export interface RecurringRule {
+  id: string;
+  template: Pick<Transaction, 'type' | 'amount' | 'categoryId' | 'accountId' | 'paymentAccountId' | 'direction' | 'note'>;
+  frequency: Frequency;
+  /** Used when frequency is 'weekly'. */
+  weekdays: Weekday[];
+  /** Epoch ms of the first occurrence; later ones keep its time of day (and day of month). */
+  startDate: number;
+  /** Entries have been generated up to and including this moment. */
+  lastRunDate: number;
+  active: boolean;
+}
+
+export interface Settings {
+  userName: string;
+  /** The first-run "what's your name?" sheet was shown (saved or dismissed), so don't ask again. */
+  namePrompted: boolean;
+  dailyGoal: Satang;
+  /** Monthly net-profit goal (0 = not set). */
+  monthlyGoal: Satang;
+  theme: 'light' | 'dark' | 'system';
+  accent: string;
+  /** Theme set key (see PALETTES); 'classic' uses `accent`. */
+  palette: string;
+  language: 'th' | 'en';
+  /** The asset shown as "Cash Balance" on Home and pre-selected as the payment method. */
+  cashAccountId: string;
+  /** Epoch ms of the last successful Google Drive backup (0 = never). */
+  driveLastBackup: number;
+  /** Daily "log your day" local notification. */
+  reminderEnabled: boolean;
+  /** "HH:mm" */
+  reminderTime: string;
+  /** Display name of the custom notification sound ('' = default sound). */
+  soundName: string;
+  /** Android channel carrying the custom sound ('' = Me2's default channel). */
+  soundChannelId: string;
+  /** Read new slip photos from the gallery automatically (Android). */
+  slipAutoScan: boolean;
+  /** Photos added after this moment (epoch ms) haven't been checked yet. */
+  slipScanSince: number;
+  /** Monthly spending budget (0 = off): drives "safe to spend" on Home. */
+  monthlyBudget: Satang;
+  /** Save a backup file once a day into the "Clover Cash Backup" folder (Android / Windows app). */
+  autoBackup: boolean;
+  /** Epoch ms of the last backup of any kind (file, auto, Drive); 0 = never. */
+  lastBackupAt: number;
+  /** Epoch ms of the last automatic daily backup. */
+  lastAutoBackup: number;
+  /** Record K PLUS "money in" notifications as income (Android, needs notification access). */
+  kplusNotif: boolean;
+  /** K PLUS notification titles that weren't recognised (for learning new wording). */
+  kplusUnknown: string[];
+  /** Epoch ms the "time to back up" reminder was last shown. */
+  backupRemindedAt: number;
+}
+
+/** A slip found by the gallery auto-import that needs the user (new party, or a doubtful read). */
+export interface SlipInboxItem {
+  id: string;
+  /** slipRef of the slip, to never import it twice. */
+  key: string;
+  /** The slip reader's output (plain data, incl. a small preview). */
+  reading: unknown;
+  addedAt: number;
+}
+
+/** A deleted entry, kept so it can be restored from Settings (purged after TRASH_DAYS). */
+export interface TrashItem {
+  id: string;
+  tx: Transaction;
+  deletedAt: number;
+}
+
+export type SettingKey = keyof Settings;
+
+export interface SettingRow<K extends SettingKey = SettingKey> {
+  key: K;
+  value: Settings[K];
+}

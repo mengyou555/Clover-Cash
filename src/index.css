@@ -1,0 +1,286 @@
+@import 'tailwindcss';
+
+/* Design tokens. Theme and accent are swapped by changing these variables only. */
+:root {
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --surface-2: #eceef2;
+  --surface-3: #e1e4ea;
+  --text: #11151a;
+  --muted: #6b7280;
+  --accent: #12b76a;
+  --accent-2: #0fb5a0;
+  --on-accent: #ffffff;
+  --income: #12b76a;
+  --expense: #f0533f;
+  --asset: #1c7ed6;
+  --liability: #e8590c;
+  /* Desktop-only: the page around the phone frame, and the frame's bezel. */
+  --page: #dfe3e8;
+  --frame: #1c1f24;
+  color-scheme: light;
+}
+
+/*
+ * Dark theme, tuned for outdoor glanceability: soft #121212 instead of pure black (less eye strain,
+ * no OLED smearing), depth through lighter surfaces instead of shadows, and muted accents that don't
+ * vibrate. Every text colour is ≥ 5.9:1 even on the lightest surface (WCAG AA needs 4.5:1).
+ */
+.dark {
+  --bg: #121212;
+  --surface: #1e1e1e;
+  --surface-2: #2a2a2a;
+  --surface-3: #363636;
+  --text: #f2f2f2;
+  --muted: #a6a6a6;
+  --accent: #86d9a9;
+  --accent-2: #a8e6cf;
+  --on-accent: #10261a;
+  --income: #86d9a9;
+  --expense: #f2a097;
+  --asset: #9fc4e6;
+  --liability: #e3c07f;
+  --page: #050505;
+  --frame: #2e2e2e;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-text: var(--text);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-income: var(--income);
+  --color-expense: var(--expense);
+  --color-asset: var(--asset);
+  --color-liability: var(--liability);
+  --font-sans: 'Noto Sans Thai', system-ui, sans-serif;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+/*
+ * Hide every scrollbar while keeping scrolling (touch, wheel, keyboard, trackpad) fully working.
+ * scrollbar-width covers Firefox and modern Chromium; ::-webkit-scrollbar covers Android WebView,
+ * Safari and Electron; -ms-overflow-style covers legacy Edge.
+ */
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+*::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+html,
+main {
+  /* Momentum scrolling on older iOS; smooth programmatic scrolls (e.g. scrollTo) everywhere. */
+  -webkit-overflow-scrolling: touch;
+  scroll-behavior: smooth;
+}
+
+/* An app, not a page: a long press never selects text or pops the copy menu, except in text fields. */
+body {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+input,
+textarea {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+body {
+  margin: 0;
+  /* No double-tap zoom (pinch zoom is off in the viewport meta). */
+  touch-action: manipulation;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+
+@keyframes caret-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -8px);
+  }
+}
+
+@keyframes slide-up {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes slide-down {
+  to {
+    transform: translateY(100%);
+  }
+}
+
+/*
+ * Opacity only: a transform on the tab wrapper would make it the containing block for the
+ * position:fixed sheets inside it, so they'd scroll with the page while the animation runs.
+ */
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes pop {
+  40% {
+    transform: scale(1.06);
+  }
+}
+
+/* Add button: a ring bursting out of it and the + spinning a quarter turn. */
+@keyframes fab-ripple {
+  from {
+    opacity: 0.45;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(2.2);
+  }
+}
+@keyframes fab-spin {
+  from {
+    transform: rotate(-90deg) scale(0.6);
+  }
+}
+
+/* The entry screen grows out of / shrinks back into the add button (its centre: 36px above the safe area). */
+@keyframes reveal-from-fab {
+  from {
+    clip-path: circle(32px at 50% calc(100% - 36px - env(safe-area-inset-bottom)));
+  }
+  to {
+    clip-path: circle(150% at 50% calc(100% - 36px - env(safe-area-inset-bottom)));
+  }
+}
+@keyframes hide-into-fab {
+  from {
+    clip-path: circle(150% at 50% calc(100% - 36px - env(safe-area-inset-bottom)));
+  }
+  to {
+    clip-path: circle(32px at 50% calc(100% - 36px - env(safe-area-inset-bottom)));
+    opacity: 0;
+  }
+}
+
+/* Full-height layout with a fallback for WebViews that predate dvh units. */
+/* The app's own height: the whole viewport on a phone, the phone frame on a wide screen (below). */
+:root {
+  --app-h: 100vh;
+  --app-h: 100dvh;
+}
+.h-app {
+  height: var(--app-h);
+}
+.h-numpad {
+  height: calc(var(--app-h) * 0.42);
+}
+
+/*
+ * On a desktop browser, show the app in a phone-sized frame instead of stretching it across the
+ * screen. The transform makes the frame the containing block for `position: fixed`, so sheets, the
+ * entry screen and toasts stay inside it.
+ */
+@media (min-width: 640px) and (min-height: 640px) {
+  :root {
+    --app-h: min(100dvh - 48px, 900px);
+  }
+  html {
+    background: var(--page);
+  }
+  body {
+    display: grid;
+    place-items: center;
+    background: var(--page);
+  }
+  #root {
+    width: 412px;
+    height: var(--app-h);
+    overflow: hidden;
+    transform: translateZ(0);
+    border-radius: 40px;
+    background: var(--bg);
+    box-shadow:
+      0 0 0 10px var(--frame),
+      0 24px 60px rgba(0, 0, 0, 0.35);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+}
+
+@layer components {
+  .caret {
+    @apply ml-1 inline-block h-[0.9em] w-[3px] translate-y-[0.1em] rounded-full bg-current;
+    animation: caret-blink 1s step-end infinite;
+  }
+
+  /* Pressed: darker accent + squeeze, so the tap is felt even before the entry screen opens. */
+  .fab {
+    background-color: var(--accent);
+    transition: transform 120ms ease-out, background-color 120ms ease-out;
+  }
+  .fab:active {
+    background-color: color-mix(in oklab, var(--accent), black 22%);
+    transform: scale(0.9);
+  }
+  .fab-ripple {
+    @apply pointer-events-none absolute inset-0 rounded-full bg-accent;
+    animation: fab-ripple 450ms ease-out forwards;
+  }
+  .fab-spin {
+    animation: fab-spin 300ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  .numpad-key {
+    @apply rounded-2xl bg-surface-2 text-3xl font-semibold transition active:scale-95 active:bg-surface;
+  }
+
+  /*
+   * Category/account icon in its colour (--c). On the dark theme a plain tint sank into the
+   * background, so the circle gets a solid mix with the surface and the glyph is lightened.
+   */
+  .item-avatar {
+    background-color: color-mix(in srgb, var(--c) 26%, var(--surface));
+    color: color-mix(in oklab, var(--c), black 25%);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 45%, transparent);
+  }
+  .dark .item-avatar {
+    /* Strong enough to stand out from both surface levels, plus a thin ring in the item colour. */
+    background-color: color-mix(in srgb, var(--c) 55%, var(--surface));
+    color: color-mix(in oklab, var(--c), white 75%);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 80%, white 10%);
+  }
+}

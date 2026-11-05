@@ -1,0 +1,83 @@
+import { ArrowLeftRight, Repeat } from 'lucide-react';
+import type { Account, Category, Satang, Transaction } from '../db/types';
+import { useT } from '../i18n';
+import { formatTime } from '../lib/datetime';
+import { signedAmount } from '../lib/ledger';
+import { formatBaht } from '../lib/money';
+import { ItemAvatar } from './Icon';
+
+const AMOUNT_COLOR: Record<Transaction['type'], string> = {
+  income: 'text-income',
+  expense: 'text-expense',
+  asset: 'text-asset',
+  liability: 'text-liability',
+  transfer: 'text-asset',
+};
+
+interface TransactionRowProps {
+  tx: Transaction;
+  categories: Map<string, Category>;
+  accounts: Map<string, Account>;
+  /** Show this signed amount instead (e.g. the effect on one account in its history). */
+  amount?: Satang;
+  /** Makes the time tappable (History: change the date/time without opening the editor). */
+  onTimeTap?: () => void;
+}
+
+export function TransactionRow({ tx, categories, accounts, amount, onTimeTap }: TransactionRowProps) {
+  const t = useT();
+  const category = tx.categoryId ? categories.get(tx.categoryId) : undefined;
+  const account = tx.accountId ? accounts.get(tx.accountId) : undefined;
+  const payment = tx.paymentAccountId ? accounts.get(tx.paymentAccountId) : undefined;
+  const isTransfer = tx.type === 'transfer';
+  // Income/expense rows show their category; balance-only rows show the account; transfers "From → To".
+  const main = category ?? account;
+  const title = isTransfer ? `${t.display(payment?.name)} → ${t.display(account?.name)}` : t.display(main?.name);
+  const linkedName = category && account ? t.display(account.name) : undefined;
+  const details = (isTransfer ? [tx.note || t('transfer')] : [tx.note || linkedName, payment && t.display(payment.name)])
+    .filter(Boolean)
+    .join(' · ');
+  const time = formatTime(tx.datetime);
+
+  return (
+    <div className="flex items-center gap-3 py-2.5">
+      {isTransfer ? (
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-asset/15 text-asset">
+          <ArrowLeftRight size={20} />
+        </span>
+      ) : (
+        <ItemAvatar icon={main?.icon ?? 'receipt'} color={main?.color} />
+      )}
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-1.5">
+          <span className="truncate font-semibold">{title}</span>
+          {tx.recurringId && <Repeat size={13} className="shrink-0 text-muted" aria-label={t('recurring')} />}
+        </div>
+        <div className="truncate text-xs text-muted">
+          {onTimeTap ? (
+            <button
+              type="button"
+              // Keep the row's own tap (edit) and swipe from firing.
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                onTimeTap();
+              }}
+              onKeyDown={(e) => e.stopPropagation()}
+              aria-label={`${t('changeTime')} ${time}`}
+              className="-mx-1 -my-1 rounded-md px-1 py-1 tabular-nums underline decoration-dotted underline-offset-2 active:bg-surface-2"
+            >
+              {time}
+            </button>
+          ) : (
+            time
+          )}
+          {details && ` · ${details}`}
+        </div>
+      </div>
+      <span className={`font-semibold tabular-nums ${amount === undefined ? AMOUNT_COLOR[tx.type] : amount < 0 ? 'text-expense' : 'text-income'}`}>
+        {formatBaht(amount ?? signedAmount(tx), { signed: amount !== undefined || !isTransfer })}
+      </span>
+    </div>
+  );
+}

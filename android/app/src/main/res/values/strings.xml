@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Clover Cash</string>
+    <string name="title_activity_main">Clover Cash</string>
+    <string name="package_name">com.clovercash.app</string>
+    <string name="custom_url_scheme">com.clovercash.app</string>
+</resources>
