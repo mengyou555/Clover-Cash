@@ -5,3 +5,8 @@ release
 *.tsbuildinfo
 .env.local
 public/ocr
+
+# Signing keys: never commit
+keystore.properties
+*.jks
+*.keystore

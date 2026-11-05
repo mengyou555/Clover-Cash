@@ -41,8 +41,8 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Me2",
-      "artifactName": "Me2-Setup-${version}.${ext}"
+      "shortcutName": "Clover Cash",
+      "artifactName": "Clover-Cash-Setup.${ext}"
     }
   },
   "dependencies": {
