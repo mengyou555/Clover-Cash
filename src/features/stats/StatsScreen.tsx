@@ -55,7 +55,10 @@ export function StatsScreen({ onDrill }: StatsScreenProps) {
   const txs = useRangeTransactions(kind === 'trend' ? 'expense' : kind, from, to);
   const { categories } = useLookups();
 
-  const { total, rows } = useMemo(() => breakdown(txs ?? []), [txs]);
+  const tipCategoryId = kind === 'income'
+    ? [...categories.values()].find((c) => c.name === 'ทิป')?.id
+    : undefined;
+  const { total, rows } = useMemo(() => breakdown(txs ?? [], tipCategoryId), [txs, tipCategoryId]);
   const segments = useMemo(
     () => donutSegments(rows, (id) => categories.get(id)?.order ?? Number.MAX_SAFE_INTEGER),
     [rows, categories],

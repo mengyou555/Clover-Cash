@@ -72,6 +72,20 @@ describe('linked account auto-correction', () => {
     expect(await getAccountBalance(card)).toBe(12000);
   });
 
+  it('keeps tips as part of the received total and rejects tips larger than the total', async () => {
+    const ride = (await db.categories.toArray()).find((c) => c.name === 'ค่ารอบ')!;
+    const bank = (await db.accounts.toArray()).find((a) => a.name === 'บัญชีธนาคาร')!;
+    const id = await addTransaction({
+      type: 'income', amount: 10_000, tipAmount: 700, categoryId: ride.id,
+      paymentAccountId: bank.id, datetime: Date.now(), note: '',
+    });
+    expect(await db.transactions.get(id)).toMatchObject({ amount: 10_000, tipAmount: 700 });
+    expect(await getAccountBalance(bank.id)).toBe(10_000);
+    await expect(addTransaction({
+      type: 'income', amount: 100, tipAmount: 101, categoryId: ride.id, datetime: Date.now(), note: '',
+    })).rejects.toThrow();
+  });
+
   it('a loan payment made in cash lowers both cash and the loan', async () => {
     const { loan, loanCat } = await setup();
     const cashId = (await db.settings.get('cashAccountId'))!.value as string;

@@ -9,6 +9,11 @@ function validate(input: NewTransaction) {
   if (!Number.isInteger(input.amount) || input.amount <= 0) {
     throw new Error('amount must be a positive integer (satang)');
   }
+  if (input.tipAmount !== undefined && (
+    input.type !== 'income' || !Number.isInteger(input.tipAmount) || input.tipAmount < 0 || input.tipAmount > input.amount
+  )) {
+    throw new Error('tipAmount must be between zero and the total income amount');
+  }
   if ((input.type === 'income' || input.type === 'expense') && !input.categoryId) {
     throw new Error(`${input.type} requires a categoryId`);
   }

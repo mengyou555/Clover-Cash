@@ -34,7 +34,13 @@ export function TransactionRow({ tx, categories, accounts, amount, onTimeTap }: 
   const main = category ?? account;
   const title = isTransfer ? `${t.display(payment?.name)} → ${t.display(account?.name)}` : t.display(main?.name);
   const linkedName = category && account ? t.display(account.name) : undefined;
-  const details = (isTransfer ? [tx.note || t('transfer')] : [tx.note || linkedName, payment && t.display(payment.name)])
+  const tipDetails = tx.type === 'income' && tx.tipAmount
+    ? [
+        t('customerIncomeAmount', { amount: formatBaht(tx.amount - tx.tipAmount) }),
+        t('tipAmountDisplay', { amount: formatBaht(tx.tipAmount) }),
+      ]
+    : [];
+  const details = (isTransfer ? [tx.note || t('transfer')] : [...tipDetails, tx.note || linkedName, payment && t.display(payment.name)])
     .filter(Boolean)
     .join(' · ');
   const time = formatTime(tx.datetime);

@@ -42,6 +42,8 @@ export interface Transaction {
   type: TransactionType;
   /** Always positive; the effect is derived from `type` and `direction`. */
   amount: Satang;
+  /** Portion of an income total that is a tip, shown separately in category statistics. */
+  tipAmount?: Satang;
   /** Required for income/expense. */
   categoryId?: string;
   /**

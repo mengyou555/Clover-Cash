@@ -38,11 +38,19 @@ export interface BreakdownRow {
  * Totals per category, largest first. Percentages use the largest-remainder method so the
  * list always adds up to 100.0% (naive rounding can show 99.9% or 100.1%).
  */
-export function breakdown(txs: Pick<Transaction, 'categoryId' | 'amount' | 'notExpense'>[]): { total: Satang; rows: BreakdownRow[] } {
+export function breakdown(
+  txs: Pick<Transaction, 'categoryId' | 'amount' | 'notExpense' | 'tipAmount'>[],
+  tipCategoryId?: string,
+): { total: Satang; rows: BreakdownRow[] } {
   const sums = new Map<string, Satang>();
   for (const t of txs) {
     // Expenses hidden from the stats (credit top-ups, change given back) still count toward profit elsewhere.
-    if (t.categoryId && !t.notExpense) sums.set(t.categoryId, (sums.get(t.categoryId) ?? 0) + t.amount);
+    if (t.categoryId && !t.notExpense) {
+      const tip = tipCategoryId ? (t.tipAmount ?? 0) : 0;
+      const categoryAmount = t.amount - tip;
+      if (categoryAmount > 0) sums.set(t.categoryId, (sums.get(t.categoryId) ?? 0) + categoryAmount);
+      if (tip > 0 && tipCategoryId) sums.set(tipCategoryId, (sums.get(tipCategoryId) ?? 0) + tip);
+    }
   }
   const total = [...sums.values()].reduce((a, b) => a + b, 0);
   if (total === 0) return { total, rows: [] };

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { ArrowDownLeft, ArrowUpRight, ChevronDown, Link2, Repeat, Trash2, Wallet, X, Zap, type LucideIcon } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, ChevronDown, Coins, Link2, Repeat, Trash2, Wallet, X, Zap, type LucideIcon } from 'lucide-react';
 import { ItemAvatar } from '../../components/Icon';
 import { BottomSheet } from '../../components/BottomSheet';
 import { Numpad } from '../../components/numpad/Numpad';
@@ -14,6 +14,7 @@ import { accountForBank, findSlipEntry, lastEntryForParty, lastPaymentFor } from
 import { addTransaction, getAccountBalance, updateTransaction, type NewTransaction } from '../../db/transactions';
 import type { Account, Category, RecurringRule, Transaction, TransactionType } from '../../db/types';
 import { useT } from '../../i18n';
+import { KPLUS_CATEGORY } from '../../lib/kplusIncome';
 import { signedAmount } from '../../lib/ledger';
 import { formatBaht, satangToInput, toSatang } from '../../lib/money';
 import { slipKey, slipWarnings, type SlipWarning, isKBankSlip } from '../../lib/slip/check';
@@ -90,6 +91,11 @@ export function EntryScreen({
   const isEdit = !!source;
   const [type, setType] = useState<TransactionType>(source?.type ?? 'expense');
   const [amount, setAmount] = useState(source ? satangToInput(source.amount) : initialAmount);
+  const [tipAmount, setTipAmount] = useState(editing?.tipAmount ? satangToInput(editing.tipAmount) : '');
+  const [tipEnabled, setTipEnabled] = useState(!!editing?.tipAmount);
+  const [tipAskOpen, setTipAskOpen] = useState(false);
+  const [tipEntryPending, setTipEntryPending] = useState(false);
+  const [amountTarget, setAmountTarget] = useState<'amount' | 'tip'>('amount');
   const [selectedId, setSelectedId] = useState(source && (isPL(source.type) ? source.categoryId : source.accountId));
   const [linkedAccountId, setLinkedAccountId] = useState(source && isPL(source.type) ? source.accountId : undefined);
   const [direction, setDirection] = useState<Direction>(source?.direction ?? 'increase');
@@ -146,7 +152,8 @@ export function EntryScreen({
     const source = isPL(type) ? categories : accounts;
     // Keep an archived item visible if the entry being edited still uses it.
     return (source ?? []).filter(
-      (x) => x.kind === type && !('system' in x && x.system) && (!x.archived || x.id === selectedId),
+      (x) => x.kind === type && !('system' in x && x.system) && (!x.archived || x.id === selectedId)
+        && !(type === 'income' && x.name === 'ทิป' && x.id !== selectedId),
     );
   }, [type, categories, accounts, selectedId, effectivePaymentId]);
 
@@ -175,6 +182,11 @@ export function EntryScreen({
     [categoryNotes, typeNotes],
   );
   const satang = toSatang(amount);
+  const tipSatang = toSatang(tipAmount);
+  const customerCategoryId = categories?.find((c) => c.name === KPLUS_CATEGORY)?.id;
+  const isCustomerCategory = (!!customerCategoryId && selectedId === customerCategoryId)
+    || (!!editing?.tipAmount && selectedId === editing.categoryId);
+  const showTipInput = type === 'income' && isCustomerCategory && (tipEnabled || isEdit);
   const payLabel = type === 'transfer' ? t('transferFrom') : type === 'expense' ? t('payWith') : t('receiveInto');
   /** Toast/label text for an entry: the category or account, or "From → To" for a transfer. */
   const entryLabel = (txType: TransactionType, item: Category | Account, fromId?: string) => {
@@ -189,12 +201,20 @@ export function EntryScreen({
     setSelectedId(undefined);
     setLinkedAccountId(undefined);
     setDirection('increase');
+    setTipAmount('');
+    setTipEnabled(false);
+    setTipEntryPending(false);
+    setAmountTarget('amount');
     setPlaceholder((p) => randomPlaceholder(next, t.lang, p));
   };
 
   const save = async (item = selected, linkedId = linkedAccountId, paymentOverride?: string, countAsExpense?: boolean) => {
     const effectivePaymentId = paymentOverride ?? effectivePaymentIdNow;
     if (satang <= 0 || saving.current) return;
+    if (showTipInput && tipSatang > satang) {
+      onError(t('tipExceedsTotal'));
+      return;
+    }
     if (type === 'transfer' && !effectivePaymentId) {
       setPaySheetOpen(true);
       return;
@@ -218,8 +238,10 @@ export function EntryScreen({
     const slipParty = slip ? counterparty(slip.reading.parsed, type)?.name : editing?.slipParty;
     const base = {
       amount: satang, datetime: datetime ?? Date.now(), note: note.trim(),
+      ...(showTipInput && tipSatang > 0 && { tipAmount: tipSatang }),
       ...(slipRef && { slipRef }), ...(slipParty && { slipParty }), ...(notExpense && { notExpense }),
     };
+
     await commit(
       type === 'transfer'
         ? { ...base, type, accountId: item.id, paymentAccountId: effectivePaymentId }
@@ -230,6 +252,35 @@ export function EntryScreen({
       entryLabel(type, item, effectivePaymentId),
       editing ? null : repeat,
     );
+  };
+
+  const continueToReceive = () => setTimeout(() => setPaySheetOpen(true), 260);
+  const chooseTip = () => {
+    setTipAskOpen(false);
+    setTipEnabled(true);
+    setTipAmount('');
+    setAmountTarget('tip');
+    setTipEntryPending(true);
+  };
+  const skipTip = () => {
+    setTipAskOpen(false);
+    setTipEnabled(false);
+    setTipAmount('');
+    setAmountTarget('amount');
+    continueToReceive();
+  };
+  const confirmTip = () => {
+    if (tipSatang <= 0) {
+      onError(t('tipRequired'));
+      return;
+    }
+    if (tipSatang > satang) {
+      onError(t('tipExceedsTotal'));
+      return;
+    }
+    setTipEntryPending(false);
+    setAmountTarget('amount');
+    continueToReceive();
   };
 
   /** Rule mode: saves the rule's template and schedule (future entries only). */
@@ -276,7 +327,8 @@ export function EntryScreen({
         // Rule + its first entry are written together, so neither can exist without the other.
         await db.transaction('rw', db.recurring, db.transactions, async () => {
           // A slip belongs to this one entry, never to the repeats.
-          const { datetime: startDate, slipRef: _slipRef, slipParty: _slipParty, ...template } = tx;
+          const { datetime: startDate, slipRef: _slipRef, slipParty: _slipParty, tipAmount, ...template } = tx;
+          if (tipAmount) template.amount -= tipAmount;
           const ruleId = await createRule(template, startDate, repeatChoice);
           await addTransaction({ ...tx, recurringId: ruleId });
         });
@@ -395,6 +447,11 @@ export function EntryScreen({
     const defaultPay = isPL(type) ? (item as Category).defaultAccountId : undefined;
     const linkedId = undefined;
     setSelectedId(item.id);
+    if (type === 'income' && item.name !== KPLUS_CATEGORY) {
+      setTipAmount('');
+      setTipEnabled(false);
+      setAmountTarget('amount');
+    }
     setLinkedAccountId(undefined);
     setSheetOpen(false);
     let payment: string | undefined;
@@ -408,6 +465,15 @@ export function EntryScreen({
         payment = last;
         setPaymentId(last);
       }
+    }
+    if (type === 'income' && item.name === KPLUS_CATEGORY && !isEdit) {
+      afterPay.current = { item: item as Category, linkedId, save: false };
+      setTipAmount('');
+      setTipEnabled(false);
+      setAmountTarget('amount');
+      setTipAskOpen(true);
+      setPendingSave(false);
+      return;
     }
     // Then ask how it was paid, unless the category has its own payment method.
     if (isPL(type) && !defaultPay && !isEdit && !paymentPicked.current) {
@@ -513,14 +579,16 @@ export function EntryScreen({
         )}
 
         {/* Amount (keyboard input always lands here unless a text field is focused) */}
-        <div
+        <button
+          type="button"
+          onClick={() => setAmountTarget('amount')}
           aria-live="polite"
           aria-label={t('amount')}
-          className={`flex items-baseline justify-end py-2 font-bold whitespace-nowrap tabular-nums ${fitText(groupDigits(amount || '0'), FIT_INPUT, 'text-3xl')} ${tab.color}`}
+          className={`flex w-full items-baseline justify-end py-2 font-bold whitespace-nowrap tabular-nums ${fitText(groupDigits(amount || '0'), FIT_INPUT, 'text-3xl')} ${tab.color}`}
         >
           <span className="mr-1 text-3xl font-semibold opacity-70">฿</span>
           <span className={amount ? '' : 'opacity-40'}>{groupDigits(amount || '0')}</span>
-        </div>
+        </button>
 
         {slip && (
           <SlipCard
@@ -556,6 +624,28 @@ export function EntryScreen({
             )}
             <ChevronDown size={18} className="text-muted" />
           </button>
+          )}
+
+          {showTipInput && (
+            <button
+              type="button"
+              onClick={() => setAmountTarget('tip')}
+              aria-pressed={amountTarget === 'tip'}
+              className={`flex w-full items-center gap-3 px-4 py-3 text-left ${amountTarget === 'tip' ? 'bg-surface-2' : ''}`}
+            >
+              <Coins size={20} strokeWidth={1.75} className="text-muted" />
+              <span className="flex-1">{t('tip')}</span>
+              <span className="font-semibold tabular-nums">{formatBaht(tipSatang)}</span>
+            </button>
+          )}
+          {showTipInput && tipSatang > 0 && tipSatang <= satang && (
+            <div className="flex items-center gap-3 px-4 py-3">
+              <span className="flex-1 text-muted">{t('customerIncome')}</span>
+              <span className="font-semibold tabular-nums">{formatBaht(satang - tipSatang)}</span>
+            </div>
+          )}
+          {showTipInput && tipSatang > satang && (
+            <p className="px-4 pb-3 text-sm text-expense">{t('tipExceedsTotal')}</p>
           )}
 
           {linkedAccount && (
@@ -637,7 +727,7 @@ export function EntryScreen({
           </span>
           {templates.map((tpl) => {
             const item = tpl.categoryId ? categories?.find((c) => c.id === tpl.categoryId) : accounts?.find((a) => a.id === tpl.accountId);
-            if (!item || item.archived) return null;
+            if (!item || item.archived || (type === 'income' && item.name === 'ทิป')) return null;
             return (
               <button
                 key={tpl.key}
@@ -657,14 +747,18 @@ export function EntryScreen({
 
       <div className="h-64 shrink-0 pb-[env(safe-area-inset-bottom)]">
         <Numpad
-          value={amount}
+          value={amountTarget === 'tip' && showTipInput ? tipAmount : amount}
           onChange={(value) => {
-            setAmount(value);
-            setDoubt((d) => (d.amount ? { ...d, amount: false } : d));
+            if (amountTarget === 'tip' && showTipInput) setTipAmount(value);
+            else {
+              setAmount(value);
+              setDoubt((d) => (d.amount ? { ...d, amount: false } : d));
+            }
           }}
-          onSave={() => save()}
-          canSave={satang > 0}
-          keyboardEnabled={!sheetOpen && !paySheetOpen && !repeatOpen && !topUpAsk}
+          onSave={() => (tipEntryPending ? confirmTip() : save())}
+          canSave={satang > 0 && (!showTipInput || tipSatang <= satang)}
+          saveLabel={tipEntryPending ? t('confirm') : undefined}
+          keyboardEnabled={!sheetOpen && !paySheetOpen && !repeatOpen && !topUpAsk && !tipAskOpen}
         />
       </div>
 
@@ -709,6 +803,26 @@ export function EntryScreen({
         onChange={setRepeat}
         onClose={() => setRepeatOpen(false)}
       />
+
+      <BottomSheet open={tipAskOpen} onClose={() => setTipAskOpen(false)} title={t('customerTipAsk')}>
+        <p className="px-2 pb-3 text-muted">{t('customerTipAskBody')}</p>
+        <div className="space-y-2 px-2">
+          <button
+            type="button"
+            onClick={chooseTip}
+            className="w-full rounded-2xl bg-accent py-3.5 font-bold text-on-accent active:scale-[0.98]"
+          >
+            {t('tipYes')}
+          </button>
+          <button
+            type="button"
+            onClick={skipTip}
+            className="w-full rounded-2xl bg-surface-2 py-3.5 font-bold active:scale-[0.98]"
+          >
+            {t('tipNo')}
+          </button>
+        </div>
+      </BottomSheet>
 
       <BottomSheet open={!!topUpAsk} onClose={() => setTopUpAsk(undefined)} title={t('topUpAskTitle')}>
         <p className="px-2 pb-3 text-muted">{t('topUpAskBody')}</p>

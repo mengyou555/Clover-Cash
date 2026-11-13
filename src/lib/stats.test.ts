@@ -15,6 +15,17 @@ describe('breakdown', () => {
     ]);
   });
 
+  it('splits a customer income total into customer earnings and tips without changing the total', () => {
+    const { total, rows } = breakdown([
+      { categoryId: 'customer', amount: 10_000, tipAmount: 700 },
+    ], 'tips');
+    expect(total).toBe(10_000);
+    expect(rows).toEqual([
+      { categoryId: 'customer', amount: 9_300, pct: 93 },
+      { categoryId: 'tips', amount: 700, pct: 7 },
+    ]);
+  });
+
   it('percentages always total exactly 100', () => {
     const { rows } = breakdown([
       { categoryId: 'a', amount: 1 },
