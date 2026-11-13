@@ -2,7 +2,7 @@ import { useRef, useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   CalendarRange, Check, ChevronRight, CreditCard, FileSpreadsheet, FolderOpen, HandCoins, PiggyBank, Receipt, Repeat, Save,
-  ArchiveRestore, BellRing, ScanText, Trash2, Target, UserRound, type LucideIcon,
+  ArchiveRestore, BellRing, ScanText, Trash2, Target, UserRound, RotateCcw, type LucideIcon,
 } from 'lucide-react';
 import { BackupError, backupFileName, createBackup, parseBackup, serializeBackup, type BackupFile } from '../../db/backup';
 import type { RecurringRule, Transaction } from '../../db/types';
@@ -13,6 +13,7 @@ import { autoBackupSupported, backupFolderLabel, runAutoBackup } from '../../lib
 import { kplusAccessGranted, kplusSupported, openKPlusAccessSettings, runKPlusImport } from '../../lib/kplusIncome';
 import { RESTORE_ERRORS } from './DriveSheet';
 import { RestoreSheet } from './RestoreSheet';
+import { ResetSettingsSheet } from './ResetSettingsSheet';
 import { PageHeader } from '../../components/PageHeader';
 import { Segmented } from '../../components/Segmented';
 import { db } from '../../db/db';
@@ -60,6 +61,7 @@ export function SettingsScreen({ onToast, onEditRule, onEditTransaction }: Setti
   const [page, setPage] = useState<Page>();
   const [sheet, setSheet] = useState<Sheet>();
   const [restoreCandidate, setRestoreCandidate] = useState<BackupFile>();
+  const [resetSettingsOpen, setResetSettingsOpen] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const backupToFile = async () => {
@@ -258,6 +260,18 @@ export function SettingsScreen({ onToast, onEditRule, onEditTransaction }: Setti
         <Row icon={FolderOpen} label={t('restoreFromFile')} onClick={() => fileInput.current?.click()} />
         <Row icon={FileSpreadsheet} label={t('exportRow')} onClick={() => setSheet('export')} />
         <Row icon={Trash2} label={t('trash')} value={trashCount ? String(trashCount) : ''} onClick={() => setPage('trash')} />
+        <button
+          type="button"
+          onClick={() => setResetSettingsOpen(true)}
+          className="flex w-full items-center gap-3 px-4 py-3.5 text-left active:bg-surface-2"
+        >
+          <RotateCcw size={20} strokeWidth={1.75} className="text-liability" />
+          <span className="min-w-0 flex-1">
+            <span className="block font-semibold">{t('resetSettings')}</span>
+            <span className="block text-sm text-muted">{t('resetSettingsHint')}</span>
+          </span>
+          <ChevronRight size={18} className="text-muted" />
+        </button>
       </Group>
       <input
         ref={fileInput}
@@ -286,6 +300,14 @@ export function SettingsScreen({ onToast, onEditRule, onEditTransaction }: Setti
         onClose={() => setRestoreCandidate(undefined)}
         onDone={(msg) => {
           setRestoreCandidate(undefined);
+          onToast(msg);
+        }}
+      />
+      <ResetSettingsSheet
+        open={resetSettingsOpen}
+        onClose={() => setResetSettingsOpen(false)}
+        onDone={(msg) => {
+          setResetSettingsOpen(false);
           onToast(msg);
         }}
       />
