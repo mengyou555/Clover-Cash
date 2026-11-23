@@ -23,6 +23,7 @@ import { autoScanSupported, runSlipScan } from './lib/slip/autoImport';
 import { runKPlusImport } from './lib/kplusIncome';
 import type { SlipReading } from './lib/slip/readSlip';
 import { signedAmount } from './lib/ledger';
+import { categoryLabel } from './lib/categories';
 import { formatBaht } from './lib/money';
 
 type EntryState = {
@@ -253,9 +254,15 @@ export function App() {
     const deleted = await deleteTransaction(tx.id);
     if (!deleted) return;
     const accountName = async (id?: string) => (id && (await db.accounts.get(id))?.name) || '';
+    const category = deleted.categoryId ? await db.categories.get(deleted.categoryId) : undefined;
+    const categoryMap = category
+      ? new Map((await db.categories.toArray()).map((item) => [item.id, item]))
+      : new Map();
     const name = deleted.type === 'transfer'
       ? `${t.display(await accountName(deleted.paymentAccountId))} → ${t.display(await accountName(deleted.accountId))}`
-      : t.display((deleted.categoryId && (await db.categories.get(deleted.categoryId))?.name) || (await accountName(deleted.accountId)));
+      : category
+        ? categoryLabel(category, categoryMap, t.display)
+        : t.display(await accountName(deleted.accountId));
     setToast({
       id: Date.now(),
       text: `${t('deleted')} · ${name} ${formatBaht(signedAmount(deleted), { signed: deleted.type !== 'transfer' })}`,

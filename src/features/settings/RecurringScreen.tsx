@@ -11,6 +11,7 @@ import { useT } from '../../i18n';
 import { formatShortDate } from '../../lib/datetime';
 import { signedAmount } from '../../lib/ledger';
 import { formatBaht } from '../../lib/money';
+import { categoryLabel } from '../../lib/categories';
 import { nextOccurrence } from '../../lib/recurrence';
 import { repeatLabel } from '../entry/RepeatSheet';
 
@@ -60,6 +61,10 @@ export function RecurringScreen({ onBack, onToast, onEdit }: RecurringScreenProp
           const { template } = rule;
           const item = (template.categoryId && lookups.categories.get(template.categoryId)) ||
             (template.accountId && lookups.accounts.get(template.accountId)) || undefined;
+          const category = template.categoryId ? lookups.categories.get(template.categoryId) : undefined;
+          const itemName = category
+            ? categoryLabel(category, lookups.categories, t.display)
+            : t.display(item?.name);
           const payment = template.paymentAccountId ? lookups.accounts.get(template.paymentAccountId) : undefined;
           const next = rule.active ? nextOccurrence(rule, now) : undefined;
           const amount = signedAmount(template);
@@ -70,7 +75,7 @@ export function RecurringScreen({ onBack, onToast, onEdit }: RecurringScreenProp
                 <ItemAvatar icon={item?.icon ?? 'receipt'} color={item?.color} />
                 <div className="min-w-0 flex-1">
                   <div className="truncate font-semibold">
-                    {template.note || (isTransfer ? `${t.display(payment?.name)} → ${t.display(item?.name)}` : t.display(item?.name))}
+                    {template.note || (isTransfer ? `${t.display(payment?.name)} → ${t.display(item?.name)}` : itemName)}
                   </div>
                   <div className="truncate text-xs text-muted">
                     {[repeatLabel(choiceFromRule(rule), t),payment && t.display(payment.name)].filter(Boolean).join(' · ')}

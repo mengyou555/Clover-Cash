@@ -79,6 +79,30 @@ describe('Me2DB', () => {
     expect(bank[0].order).toBe(1);
   });
 
+  it('v10 adds tag storage and a multi-entry index without changing existing transactions', async () => {
+    const name = `test-${n++}`;
+    const v9 = new Dexie(name);
+    v9.version(9).stores({
+      categories: 'id, kind, order',
+      accounts: 'id, kind, order',
+      transactions: 'id, datetime, [type+datetime], categoryId, accountId, paymentAccountId, recurringId, slipRef',
+      recurring: 'id',
+      settings: 'key',
+      slipInbox: 'id, &key, addedAt',
+      trash: 'id, deletedAt',
+    });
+    await v9.table('transactions').add({
+      id: 'existing', type: 'expense', amount: 100, datetime: 1, note: '', createdAt: 1, updatedAt: 1,
+    });
+    v9.close();
+
+    db = new Me2DB(name);
+    expect(await db.transactions.get('existing')).toMatchObject({ amount: 100, datetime: 1 });
+    await db.tags.add({ id: 'tag-a', name: 'Work', color: '#3987e5', order: 0 });
+    await db.transactions.update('existing', { tagIds: ['tag-a'] });
+    expect(await db.transactions.where('tagIds').equals('tag-a').count()).toBe(1);
+  });
+
   it('queries today by the [type+datetime] index', async () => {
     open();
     const now = Date.now();

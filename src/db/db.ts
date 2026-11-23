@@ -5,7 +5,7 @@ import {
   ADJUSTMENT_CATEGORY_ID, BANK_NAME, buildAdjustmentCategory, buildBankAccount, buildCashAccount, buildSeed, CASH_NAME,
   V5_INCOME,
 } from './seed';
-import type { Account, Category, RecurringRule, SettingRow, SlipInboxItem, Transaction, TrashItem } from './types';
+import type { Account, Category, RecurringRule, SettingRow, SlipInboxItem, Tag, Transaction, TrashItem } from './types';
 
 const [blue, orange, aqua, yellow, magenta, green, violet, red] = CATEGORY_PALETTE;
 const V1_SEED_RECOLOR: Record<Category['kind'], Record<string, string>> = {
@@ -18,6 +18,7 @@ const V1_SEED_RECOLOR: Record<Category['kind'], Record<string, string>> = {
 
 export class Me2DB extends Dexie {
   categories!: EntityTable<Category, 'id'>;
+  tags!: EntityTable<Tag, 'id'>;
   accounts!: EntityTable<Account, 'id'>;
   transactions!: EntityTable<Transaction, 'id'>;
   recurring!: EntityTable<RecurringRule, 'id'>;
@@ -120,6 +121,12 @@ export class Me2DB extends Dexie {
 
     // v9: deleted entries wait in the trash so they can be restored from Settings.
     this.version(9).stores({ trash: 'id, deletedAt' });
+
+    // v10: user-managed tags are stored separately and indexed on transactions for tag filtering.
+    this.version(10).stores({
+      tags: 'id, &name, order',
+      transactions: 'id, datetime, [type+datetime], categoryId, accountId, paymentAccountId, recurringId, slipRef, *tagIds',
+    });
 
     this.on('populate', (tx) => {
       const seed = buildSeed();

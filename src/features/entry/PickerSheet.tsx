@@ -7,6 +7,7 @@ export interface PickerItem {
   name: string;
   icon: string;
   color: string;
+  parentName?: string;
 }
 
 interface PickerSheetProps {
@@ -46,6 +47,7 @@ export function PickerSheet({ open, title, items, groups, selectedId, onSelect, 
                   className={`flex flex-col items-center gap-1.5 rounded-2xl px-1 py-3 transition active:scale-95 ${item.id === selectedId ? 'bg-surface-2' : ''}`}
                 >
                   <ItemAvatar icon={item.icon} color={item.color} size={48} />
+                  {item.parentName && <span className="line-clamp-1 w-full text-center text-[10px] leading-tight text-muted">{item.parentName}</span>}
                   <span className="line-clamp-2 text-center text-xs leading-tight">{t.display(item.name)}</span>
                 </button>
               ))}

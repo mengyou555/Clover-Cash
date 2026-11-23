@@ -5,7 +5,8 @@ import { accountBalance, balanceSummary, summarize, type DaySummary } from '../l
 import { allAccountTransactions, transactionsForAccount } from './transactions';
 import { db } from './db';
 import { buildTemplates } from '../lib/templates';
-import type { Account, Category, Transaction, TransactionType } from './types';
+import { categoryFamilyIds } from '../lib/categories';
+import type { Account, Category, Tag, Transaction, TransactionType } from './types';
 
 /** Local midnight today; rolls over at midnight while the app stays open. */
 export function useDayStart(): number {
@@ -53,9 +54,14 @@ export function useMonthTransactions(monthStart: number) {
 /** One category's entries in [from, to), newest first (Stats → History drill-down). */
 export function useCategoryTransactions(categoryId: string, from: number, to: number) {
   return useLiveQuery(
-    async () =>
-      (await db.transactions.where('categoryId').equals(categoryId).filter((t) => t.datetime >= from && t.datetime < to).toArray())
-        .sort((a, b) => b.datetime - a.datetime),
+    async () => {
+      const categories = new Map((await db.categories.toArray()).map((category) => [category.id, category]));
+      const ids = categoryFamilyIds(categoryId, categories);
+      const txs = await Promise.all(ids.map((id) =>
+        db.transactions.where('categoryId').equals(id).filter((t) => t.datetime >= from && t.datetime < to).toArray(),
+      ));
+      return txs.flat().sort((a, b) => b.datetime - a.datetime);
+    },
     [categoryId, from, to],
   );
 }
@@ -66,6 +72,10 @@ export function useRangeTransactions(type: 'income' | 'expense', from: number, t
     () => db.transactions.where('[type+datetime]').between([type, from], [type, to], true, false).toArray(),
     [type, from, to],
   );
+}
+
+export function filterByTag(txs: Transaction[], tagId?: string): Transaction[] {
+  return tagId ? txs.filter((tx) => tx.tagIds?.includes(tagId)) : txs;
 }
 
 /** One-tap entry templates for a type, learned from the last 60 days. */
@@ -149,11 +159,13 @@ export function useBalanceSummary() {
 export function useLookups() {
   const categories = useLiveQuery(() => db.categories.toArray(), []);
   const accounts = useLiveQuery(() => db.accounts.toArray(), []);
+  const tags = useLiveQuery(() => db.tags.toArray(), []);
   return useMemo(
     () => ({
       categories: new Map<string, Category>((categories ?? []).map((c) => [c.id, c])),
       accounts: new Map<string, Account>((accounts ?? []).map((a) => [a.id, a])),
+      tags: new Map<string, Tag>((tags ?? []).map((tag) => [tag.id, tag])),
     }),
-    [categories, accounts],
+    [categories, accounts, tags],
   );
 }

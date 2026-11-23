@@ -14,6 +14,20 @@ export const CATEGORY_PALETTE = [
   '#e66767', // 8 red
 ] as const;
 
+/** Bright, stable-by-category-order colors for small statistics chart segments. */
+export const STATS_CHART_PALETTE = [
+  '#ff706a',
+  '#ff984a',
+  '#ffd53f',
+  '#93cf45',
+  '#32c6a0',
+  '#4f91e8',
+  '#bb82db',
+  '#e466a8',
+] as const;
+
+export const STATS_OTHER = '#b8bec8';
+
 /** Neutral for "other"-type categories and anything past slot 8. */
 export const NEUTRAL = '#898781';
 

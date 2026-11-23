@@ -31,6 +31,16 @@ describe('buildTemplates', () => {
     expect(t[0]).toMatchObject({ categoryId: 'loan', accountId: 'moto', amount: 50000 });
   });
 
+  it('learns separate templates when repeated entries have different tags', () => {
+    const templates = buildTemplates([
+      tx({ categoryId: 'food', amount: 500, tagIds: ['home', 'lunch'] }),
+      tx({ categoryId: 'food', amount: 500, tagIds: ['lunch', 'home'] }),
+      tx({ categoryId: 'food', amount: 500, tagIds: ['work'] }),
+      tx({ categoryId: 'food', amount: 500, tagIds: ['work'] }),
+    ]);
+    expect(templates.map((item) => item.tagIds)).toEqual([['home', 'lunch'], ['work']]);
+  });
+
   it('caps the number of templates', () => {
     const many = Array.from({ length: 20 }, (_, i) => [tx({ categoryId: `c${i}`, amount: 100 }), tx({ categoryId: `c${i}`, amount: 100 })]).flat();
     expect(buildTemplates(many)).toHaveLength(6);

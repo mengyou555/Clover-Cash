@@ -1,9 +1,10 @@
 import { ArrowLeftRight, Repeat } from 'lucide-react';
-import type { Account, Category, Satang, Transaction } from '../db/types';
+import type { Account, Category, Satang, Tag, Transaction } from '../db/types';
 import { useT } from '../i18n';
 import { formatTime } from '../lib/datetime';
 import { signedAmount } from '../lib/ledger';
 import { formatBaht } from '../lib/money';
+import { categoryLabel } from '../lib/categories';
 import { ItemAvatar } from './Icon';
 
 const AMOUNT_COLOR: Record<Transaction['type'], string> = {
@@ -18,13 +19,14 @@ interface TransactionRowProps {
   tx: Transaction;
   categories: Map<string, Category>;
   accounts: Map<string, Account>;
+  tags?: Map<string, Tag>;
   /** Show this signed amount instead (e.g. the effect on one account in its history). */
   amount?: Satang;
   /** Makes the time tappable (History: change the date/time without opening the editor). */
   onTimeTap?: () => void;
 }
 
-export function TransactionRow({ tx, categories, accounts, amount, onTimeTap }: TransactionRowProps) {
+export function TransactionRow({ tx, categories, accounts, tags, amount, onTimeTap }: TransactionRowProps) {
   const t = useT();
   const category = tx.categoryId ? categories.get(tx.categoryId) : undefined;
   const account = tx.accountId ? accounts.get(tx.accountId) : undefined;
@@ -32,7 +34,9 @@ export function TransactionRow({ tx, categories, accounts, amount, onTimeTap }: 
   const isTransfer = tx.type === 'transfer';
   // Income/expense rows show their category; balance-only rows show the account; transfers "From → To".
   const main = category ?? account;
-  const title = isTransfer ? `${t.display(payment?.name)} → ${t.display(account?.name)}` : t.display(main?.name);
+  const title = isTransfer
+    ? `${t.display(payment?.name)} → ${t.display(account?.name)}`
+    : category ? categoryLabel(category, categories, t.display) : t.display(main?.name);
   const linkedName = category && account ? t.display(account.name) : undefined;
   const tipDetails = tx.type === 'income' && tx.tipAmount
     ? [
@@ -43,6 +47,7 @@ export function TransactionRow({ tx, categories, accounts, amount, onTimeTap }: 
   const details = (isTransfer ? [tx.note || t('transfer')] : [...tipDetails, tx.note || linkedName, payment && t.display(payment.name)])
     .filter(Boolean)
     .join(' · ');
+  const tagItems = (tx.tagIds ?? []).map((id) => tags?.get(id)).filter((tag): tag is Tag => !!tag);
   const time = formatTime(tx.datetime);
 
   return (
@@ -80,6 +85,15 @@ export function TransactionRow({ tx, categories, accounts, amount, onTimeTap }: 
           )}
           {details && ` · ${details}`}
         </div>
+        {!!tagItems.length && (
+          <div className="mt-1 flex flex-wrap gap-1">
+            {tagItems.map((tag) => (
+              <span key={tag.id} className="rounded-full border px-2 py-0.5 text-[15px] font-semibold" style={{ backgroundColor: `${tag.color}26`, borderColor: tag.color }}>
+                {tag.name}
+              </span>
+            ))}
+          </div>
+        )}
       </div>
       <span className={`font-semibold tabular-nums ${amount === undefined ? AMOUNT_COLOR[tx.type] : amount < 0 ? 'text-expense' : 'text-income'}`}>
         {formatBaht(amount ?? signedAmount(tx), { signed: amount !== undefined || !isTransfer })}

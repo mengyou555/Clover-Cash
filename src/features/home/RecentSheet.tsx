@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { ChevronRight, HandCoins } from 'lucide-react';
 import { TransactionRow } from '../../components/TransactionRow';
-import type { Account, Category, Transaction } from '../../db/types';
+import type { Account, Category, Tag, Transaction } from '../../db/types';
 import { useT } from '../../i18n';
 import { pushBack } from '../../lib/backStack';
 
@@ -14,6 +14,7 @@ interface RecentSheetProps {
   txs: Transaction[] | undefined;
   categories: Map<string, Category>;
   accounts: Map<string, Account>;
+  tags: Map<string, Tag>;
   onSeeAll: () => void;
   onEdit: (tx: Transaction) => void;
   onQuickAdd: () => void;
@@ -23,7 +24,7 @@ interface RecentSheetProps {
  * Recent transactions as a pull-up sheet pinned to the bottom of Home. Collapsed it peeks the latest
  * entries so the gauge stays the focus; drag or tap the handle to expand. Back/Esc/backdrop collapse it.
  */
-export function RecentSheet({ txs, categories, accounts, onSeeAll, onEdit, onQuickAdd }: RecentSheetProps) {
+export function RecentSheet({ txs, categories, accounts, tags, onSeeAll, onEdit, onQuickAdd }: RecentSheetProps) {
   const t = useT();
   const [expanded, setExpanded] = useState(false);
   /** Pixel offset while a drag is in progress (null = at rest). */
@@ -207,7 +208,7 @@ export function RecentSheet({ txs, categories, accounts, onSeeAll, onEdit, onQui
                   aria-label={t('editEntry')}
                   className="-mx-2 block w-[calc(100%+1rem)] rounded-xl px-2 text-left transition active:bg-surface-2"
                 >
-                  <TransactionRow tx={tx} categories={categories} accounts={accounts} />
+                  <TransactionRow tx={tx} categories={categories} accounts={accounts} tags={tags} />
                 </button>
               ))}
             </div>

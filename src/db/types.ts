@@ -9,6 +9,8 @@ export type TransactionType = 'income' | 'expense' | 'asset' | 'liability' | 'tr
 export interface Category {
   id: string;
   name: string;
+  /** Optional one-level parent category; the parent remains selectable on its own. */
+  parentId?: string;
   /** Icon key, resolved by the icon registry in the UI. */
   icon: string;
   color: string;
@@ -24,6 +26,13 @@ export interface Category {
    * pickers or Settings, but displayed normally in History.
    */
   system?: boolean;
+}
+
+export interface Tag {
+  id: string;
+  name: string;
+  color: string;
+  order: number;
 }
 
 export interface Account {
@@ -44,6 +53,8 @@ export interface Transaction {
   amount: Satang;
   /** Portion of an income total that is a tip, shown separately in category statistics. */
   tipAmount?: Satang;
+  /** Tags assigned by the user. */
+  tagIds?: string[];
   /** Required for income/expense. */
   categoryId?: string;
   /**
@@ -87,7 +98,7 @@ export type Frequency =
 
 export interface RecurringRule {
   id: string;
-  template: Pick<Transaction, 'type' | 'amount' | 'categoryId' | 'accountId' | 'paymentAccountId' | 'direction' | 'note'>;
+  template: Pick<Transaction, 'type' | 'amount' | 'categoryId' | 'accountId' | 'paymentAccountId' | 'direction' | 'note' | 'tagIds'>;
   frequency: Frequency;
   /** Used when frequency is 'weekly'. */
   weekdays: Weekday[];

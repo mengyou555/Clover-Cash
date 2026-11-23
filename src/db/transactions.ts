@@ -14,6 +14,9 @@ function validate(input: NewTransaction) {
   )) {
     throw new Error('tipAmount must be between zero and the total income amount');
   }
+  if (input.tagIds !== undefined && (!Array.isArray(input.tagIds) || input.tagIds.some((id) => typeof id !== 'string'))) {
+    throw new Error('tagIds must be an array of strings');
+  }
   if ((input.type === 'income' || input.type === 'expense') && !input.categoryId) {
     throw new Error(`${input.type} requires a categoryId`);
   }
@@ -55,6 +58,18 @@ export async function allAccountTransactions(): Promise<Transaction[]> {
  * payment is what happened, so the self-link is dropped.
  */
 function normalize(input: NewTransaction): NewTransaction {
+  if (input.type === 'income' && input.tipAmount === 0) {
+    const { tipAmount: _noTip, ...withoutTip } = input;
+    input = withoutTip;
+  }
+  if (Array.isArray(input.tagIds)) {
+    const tagIds = [...new Set(input.tagIds)];
+    if (tagIds.length) input = { ...input, tagIds };
+    else {
+      const { tagIds: _noTags, ...withoutTags } = input;
+      input = withoutTags;
+    }
+  }
   if ((input.type === 'income' || input.type === 'expense') && input.accountId && input.accountId === input.paymentAccountId) {
     const { accountId: _selfLink, ...rest } = input;
     return rest;

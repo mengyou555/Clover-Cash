@@ -81,6 +81,11 @@ describe('linked account auto-correction', () => {
     });
     expect(await db.transactions.get(id)).toMatchObject({ amount: 10_000, tipAmount: 700 });
     expect(await getAccountBalance(bank.id)).toBe(10_000);
+    const noTipId = await addTransaction({
+      type: 'income', amount: 5_000, tipAmount: 0, categoryId: ride.id,
+      paymentAccountId: bank.id, datetime: Date.now(), note: '',
+    });
+    expect(await db.transactions.get(noTipId)).not.toHaveProperty('tipAmount');
     await expect(addTransaction({
       type: 'income', amount: 100, tipAmount: 101, categoryId: ride.id, datetime: Date.now(), note: '',
     })).rejects.toThrow();

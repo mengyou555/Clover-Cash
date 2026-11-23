@@ -8,6 +8,7 @@ export interface EntryTemplate {
   accountId?: string;
   paymentAccountId?: string;
   direction?: Transaction['direction'];
+  tagIds?: string[];
   count: number;
   last: number;
 }
@@ -19,7 +20,8 @@ export interface EntryTemplate {
 export function buildTemplates(txs: Transaction[], max = 6, minUses = 2): EntryTemplate[] {
   const groups = new Map<string, EntryTemplate>();
   for (const t of txs) {
-    const key = [t.type, t.categoryId ?? '', t.accountId ?? '', t.paymentAccountId ?? '', t.direction ?? '', t.amount].join('|');
+    const tagIds = [...(t.tagIds ?? [])].sort();
+    const key = [t.type, t.categoryId ?? '', t.accountId ?? '', t.paymentAccountId ?? '', t.direction ?? '', t.amount, tagIds.join(',')].join('|');
     const g = groups.get(key);
     if (g) {
       g.count += 1;
@@ -27,7 +29,7 @@ export function buildTemplates(txs: Transaction[], max = 6, minUses = 2): EntryT
     } else {
       groups.set(key, {
         key, type: t.type, amount: t.amount, categoryId: t.categoryId, accountId: t.accountId,
-        paymentAccountId: t.paymentAccountId, direction: t.direction, count: 1, last: t.datetime,
+        paymentAccountId: t.paymentAccountId, direction: t.direction, tagIds, count: 1, last: t.datetime,
       });
     }
   }

@@ -31,6 +31,7 @@ interface ItemEditorSheetProps {
   kind: ManageKind;
   /** undefined = create a new item. */
   item?: Category | Account;
+  categories: Category[];
   /** Next free palette slot for a new item. */
   suggestedColor: string;
   accounts: Account[];
@@ -43,13 +44,14 @@ interface ItemEditorSheetProps {
 /** "-120.5" → −12050 (the numpad helpers are unsigned). */
 const toSignedSatang = (s: string) => (s.startsWith('-') ? -toSatang(s.slice(1)) : toSatang(s));
 
-export function ItemEditorSheet({ open, kind, item, suggestedColor, accounts, currentBalance, onClose, onDone }: ItemEditorSheetProps) {
+export function ItemEditorSheet({ open, kind, item, categories, suggestedColor, accounts, currentBalance, onClose, onDone }: ItemEditorSheetProps) {
   const t = useT();
   const accountKind = isAccountKind(kind);
   const [name, setName] = useState('');
   const [icon, setIcon] = useState('');
   const [color, setColor] = useState('');
   const [linkedId, setLinkedId] = useState<string>();
+  const [parentId, setParentId] = useState<string>();
   const [countExpense, setCountExpense] = useState(true);
   const [opening, setOpening] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -61,6 +63,7 @@ export function ItemEditorSheet({ open, kind, item, suggestedColor, accounts, cu
     setIcon(item?.icon ?? DEFAULT_ICON[kind]);
     setColor(item?.color ?? suggestedColor);
     setLinkedId(item && 'defaultAccountId' in item ? item.defaultAccountId : undefined);
+    setParentId(item && !('openingBalance' in item) ? item.parentId : undefined);
     setCountExpense(!(item && 'notExpense' in item && item.notExpense));
     // Existing account: start from its CURRENT balance. New account: starting balance (empty).
     const start = item && 'openingBalance' in item ? (currentBalance ?? item.openingBalance) : 0;
@@ -70,6 +73,11 @@ export function ItemEditorSheet({ open, kind, item, suggestedColor, accounts, cu
   }, [open, item, kind, suggestedColor]);
 
   const isExistingAccount = accountKind && !!item;
+  const categoryHasChildren = !accountKind && !!item && categories.some((category) => category.parentId === item.id);
+  const parentOptions = categories.filter(
+    (category) => (!category.archived || category.id === parentId)
+      && !category.system && !category.parentId && category.id !== item?.id,
+  ).sort((a, b) => a.order - b.order);
 
   // The delete confirmation expires so a stray second tap later can't delete.
   useEffect(() => {
@@ -90,7 +98,10 @@ export function ItemEditorSheet({ open, kind, item, suggestedColor, accounts, cu
     } else if (accountKind) {
       await saveAccount({ name, icon, color, kind, openingBalance: toSignedSatang(opening) });
     } else {
-      await saveCategory({ name, icon, color, kind, defaultAccountId: kind === 'expense' ? linkedId : undefined, notExpense: kind === 'expense' && !countExpense }, item?.id);
+      await saveCategory({
+        name, icon, color, kind, parentId, defaultAccountId: kind === 'expense' ? linkedId : undefined,
+        notExpense: kind === 'expense' && !countExpense,
+      }, item?.id);
     }
     const base = item ? t('itemSaved', { name: name.trim() }) : t('itemAdded', { name: name.trim() });
     onDone(adjusted ? `${base} · ${t('balanceAdjusted', { amount: formatBaht(adjusted, { signed: true }) })}` : base);
@@ -186,6 +197,34 @@ export function ItemEditorSheet({ open, kind, item, suggestedColor, accounts, cu
               <span className="block text-sm text-muted">{t('countExpenseHint')}</span>
             </span>
           </button>
+        )}
+
+        {!accountKind && !categoryHasChildren && (
+          <div>
+            <span className="text-sm text-muted">{t('parentCategory')}</span>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setParentId(undefined)}
+                aria-pressed={!parentId}
+                className={`rounded-full px-3 py-1.5 text-sm font-semibold ${!parentId ? 'bg-accent text-on-accent' : 'bg-surface-2 text-muted'}`}
+              >
+                {t('noParentCategory')}
+              </button>
+              {parentOptions.map((category) => (
+                <button
+                  key={category.id}
+                  type="button"
+                  onClick={() => setParentId(category.id)}
+                  aria-pressed={parentId === category.id}
+                  className={`rounded-full px-3 py-1.5 text-sm font-semibold ${parentId === category.id ? 'bg-accent text-on-accent' : 'bg-surface-2 text-muted'}`}
+                >
+                  {t.display(category.name)}
+                </button>
+              ))}
+            </div>
+            <p className="mt-1 text-xs text-muted">{t('subcategoryHint')}</p>
+          </div>
         )}
 
         {/* Colour */}

@@ -3,7 +3,7 @@ import { CalendarX, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { DateTimePickerSheet } from '../../components/DateTimePickerSheet';
 import { SwipeToDelete } from '../../components/SwipeToDelete';
 import { TransactionRow } from '../../components/TransactionRow';
-import { useCategoryTransactions, useDayStart, useLookups, useMonthTransactions } from '../../db/queries';
+import { filterByTag, useCategoryTransactions, useDayStart, useLookups, useMonthTransactions } from '../../db/queries';
 import { setTransactionTime } from '../../db/transactions';
 import type { Transaction } from '../../db/types';
 import { useT } from '../../i18n';
@@ -40,8 +40,13 @@ export function HistoryScreen({ onEdit, onDelete, filter, onClearFilter, onToast
   // Both queries always run (hooks can't be conditional); the unused one matches nothing.
   const monthTxs = useMonthTransactions(month);
   const filteredTxs = useCategoryTransactions(filter?.categoryId ?? '', filter?.from ?? 0, filter?.to ?? 0);
-  const txs = filter ? filteredTxs : monthTxs;
+  const [tagFilter, setTagFilter] = useState<string>();
+  const baseTxs = filter ? filteredTxs : monthTxs;
   const lookups = useLookups();
+  const txs = useMemo(
+    () => baseTxs && filterByTag(baseTxs, tagFilter),
+    [baseTxs, tagFilter],
+  );
 
   // The entry whose time is being changed from its row.
   const [timeTx, setTimeTx] = useState<Transaction>();
@@ -89,6 +94,34 @@ export function HistoryScreen({ onEdit, onDelete, filter, onClearFilter, onToast
           <ChevronRight size={22} />
         </button>
       </header>
+      )}
+
+      {lookups.tags.size > 0 && (
+        <div className="mt-3">
+          <div className="mb-1 px-1 text-[15px] font-semibold text-muted">{t('filterTag')}</div>
+          <div className="flex gap-2 overflow-x-auto pb-1">
+            <button
+              type="button"
+              aria-pressed={!tagFilter}
+              onClick={() => setTagFilter(undefined)}
+              className={`min-h-11 shrink-0 rounded-full px-3 py-1.5 text-[15px] font-semibold ${!tagFilter ? 'bg-accent text-on-accent' : 'bg-surface text-muted'}`}
+            >
+              {t('allTags')}
+            </button>
+            {[...lookups.tags.values()].sort((a, b) => a.order - b.order).map((tag) => (
+              <button
+                key={tag.id}
+                type="button"
+                aria-pressed={tagFilter === tag.id}
+                onClick={() => setTagFilter((current) => current === tag.id ? undefined : tag.id)}
+                className={`min-h-11 shrink-0 rounded-full border px-3 py-1.5 text-[15px] font-semibold ${tagFilter === tag.id ? 'bg-surface-2' : 'bg-surface'}`}
+                style={{ borderColor: tag.color }}
+              >
+                {tag.name}
+              </button>
+            ))}
+          </div>
+        </div>
       )}
 
       {/* Month totals */}

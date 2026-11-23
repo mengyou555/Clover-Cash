@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { CalendarDays, ChartPie, Check, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { DateTimePickerSheet } from '../../components/DateTimePickerSheet';
-import { DonutChart, type DonutDatum } from '../../components/DonutChart';
+import { PieChart, type PieDatum } from '../../components/PieChart';
 import { ItemAvatar } from '../../components/Icon';
 import { Segmented } from '../../components/Segmented';
 import { useDayStart, useLookups, useRangeTransactions } from '../../db/queries';
@@ -11,7 +11,8 @@ import { customRangeLabel, periodLabel } from '../../i18n/labels';
 import { startOfMonth } from '../../lib/datetime';
 import { FIT_CENTER, fitText } from '../../lib/fit';
 import { formatBaht } from '../../lib/money';
-import { FOLDED } from '../../lib/palette';
+import { STATS_CHART_PALETTE, STATS_OTHER } from '../../lib/palette';
+import { categoryLabel } from '../../lib/categories';
 import { TrendView } from './TrendView';
 import { breakdown, donutSegments, FOLDED_ID, formatPct, periodRange, shiftAnchor, type Period } from '../../lib/stats';
 
@@ -22,6 +23,16 @@ type ViewPeriod = Period | 'custom';
 interface StatsScreenProps {
   /** Tapping a category row opens History filtered to that category and period. */
   onDrill: (filter: HistoryFilter) => void;
+}
+
+function badgeTextColor(color: string) {
+  const match = /^#([0-9a-f]{6})$/i.exec(color);
+  if (!match) return 'var(--text)';
+  const channels = [1, 3, 5].map((index) => Number.parseInt(match[1].slice(index, index + 2), 16) / 255);
+  const luminance = channels
+    .map((channel) => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4)
+    .reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index], 0);
+  return luminance > 0.179 ? '#11151a' : '#ffffff';
 }
 
 export function StatsScreen({ onDrill }: StatsScreenProps) {
@@ -69,18 +80,32 @@ export function StatsScreen({ onDrill }: StatsScreenProps) {
   }, [rows, segments]);
 
   const segmentName = (id: string) =>
-    id === FOLDED_ID ? t('otherN', { n: foldedIds.size }) : t.display(categories.get(id)?.name);
-  const donutData: DonutDatum[] = segments.map((s) => ({
-    id: s.id,
-    value: s.amount,
-    color: s.id === FOLDED_ID ? FOLDED : (categories.get(s.id)?.color ?? FOLDED),
-    label: `${segmentName(s.id)} ${formatPct(s.pct)}`,
-  }));
+    id === FOLDED_ID
+      ? t('otherN', { n: foldedIds.size })
+      : categoryLabel(categories.get(id), categories, t.display);
+  const chartColor = (id: string) => {
+    if (id === FOLDED_ID) return STATS_OTHER;
+    const category = categories.get(id);
+    return category
+      ? STATS_CHART_PALETTE[category.order % STATS_CHART_PALETTE.length]
+      : STATS_OTHER;
+  };
+  const pieData: PieDatum[] = segments.map((s) => {
+    const name = segmentName(s.id);
+    const percentage = formatPct(s.pct);
+    return {
+      id: s.id,
+      value: s.amount,
+      color: chartColor(s.id),
+      name,
+      percentage,
+      label: `${name} ${percentage}`,
+    };
+  });
 
   // A list row inside the folded group highlights the folded segment.
   const segmentFor = (id: string) => (foldedIds.has(id) ? FOLDED_ID : id);
   const activeSegment = hovered ?? (selected && segmentFor(selected));
-  const active = segments.find((s) => s.id === activeSegment);
 
   const reset = () => {
     setSelected(undefined);
@@ -184,29 +209,21 @@ export function StatsScreen({ onDrill }: StatsScreenProps) {
         }}
       />
 
-      {/* Donut */}
-      <section className="mt-2 flex flex-col items-center rounded-2xl bg-surface py-6">
-        <DonutChart
-          data={donutData}
+      {/* Pie chart */}
+      <section className="mt-2 flex flex-col items-center rounded-2xl bg-surface px-4 py-5">
+        <div className="mb-1 flex w-full items-center justify-between gap-3 px-1">
+          <span className="text-sm font-semibold text-muted">
+            {kind === 'income' ? t('totalIncome') : t('totalExpense')}
+          </span>
+          <span className={`font-bold tabular-nums whitespace-nowrap ${fitText(formatBaht(total), FIT_CENTER, 'text-lg')} ${kind === 'income' ? 'text-income' : 'text-expense'}`}>
+            {formatBaht(total)}
+          </span>
+        </div>
+        <PieChart
+          data={pieData}
           activeId={activeSegment}
           onHover={setHovered}
           onSelect={toggle}
-          center={
-            active ? (
-              <>
-                <span className="line-clamp-1 text-sm text-muted">{segmentName(active.id)}</span>
-                <span className="text-3xl font-bold">{formatPct(active.pct)}</span>
-                <span className="text-sm tabular-nums">{formatBaht(active.amount)}</span>
-              </>
-            ) : (
-              <>
-                <span className="text-sm text-muted">{kind === 'income' ? t('totalIncome') : t('totalExpense')}</span>
-                <span className={`font-bold whitespace-nowrap ${fitText(formatBaht(total), FIT_CENTER, 'text-xl')} ${kind === 'income' ? 'text-income' : 'text-expense'}`}>
-                  {formatBaht(total)}
-                </span>
-              </>
-            )
-          }
         />
         {rows.length === 0 && txs && (
           <p className="mt-4 flex items-center gap-2 text-muted">
@@ -215,34 +232,32 @@ export function StatsScreen({ onDrill }: StatsScreenProps) {
         )}
       </section>
 
-      {/* Category list with explicit percentages (also the chart's table view) */}
+      {/* Category list with color-coded percentages and amounts */}
       {rows.length > 0 && (
         <section className="mt-4 overflow-hidden rounded-2xl bg-surface">
           <ul className="divide-y divide-surface-2">
             {rows.map((r) => {
               const cat = categories.get(r.categoryId);
-              const color = cat?.color ?? FOLDED;
+              const color = foldedIds.has(r.categoryId) ? STATS_OTHER : chartColor(r.categoryId);
               const on = activeSegment !== undefined && segmentFor(r.categoryId) === activeSegment;
               return (
                 <li key={r.categoryId}>
                   <button
                     type="button"
-                    onClick={() => onDrill({ categoryId: r.categoryId, from, to, label: `${t.display(cat?.name)} · ${rangeLabel}` })}
+                    onClick={() => onDrill({ categoryId: r.categoryId, from, to, label: `${categoryLabel(cat, categories, t.display)} · ${rangeLabel}` })}
                     onPointerEnter={(e) => e.pointerType === 'mouse' && setHovered(segmentFor(r.categoryId))}
                     onPointerLeave={(e) => e.pointerType === 'mouse' && setHovered(undefined)}
                     className={`flex w-full items-center gap-3 px-4 py-3 text-left transition ${on ? 'bg-surface-2' : ''}`}
                   >
-                    <ItemAvatar icon={cat?.icon ?? 'receipt'} color={color} />
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-baseline gap-2">
-                        <span className="truncate font-semibold">{t.display(cat?.name)}</span>
-                        <span className="shrink-0 font-bold">{formatPct(r.pct)}</span>
-                        <span className="ml-auto shrink-0 font-semibold tabular-nums">{formatBaht(r.amount)}</span>
-                      </span>
-                      <span className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-surface-2">
-                        <span className="block h-full rounded-full transition-[width] duration-500" style={{ width: `${r.pct}%`, backgroundColor: color }} />
-                      </span>
+                    <span
+                      className="w-11 shrink-0 rounded-lg px-1 py-1.5 text-center text-xs font-bold tabular-nums"
+                      style={{ backgroundColor: color, color: badgeTextColor(color) }}
+                    >
+                      {Math.round(r.pct)}%
                     </span>
+                    <ItemAvatar icon={cat?.icon ?? 'receipt'} color={color} />
+                    <span className="min-w-0 flex-1 truncate font-semibold">{categoryLabel(cat, categories, t.display)}</span>
+                    <span className="shrink-0 font-semibold tabular-nums">{formatBaht(r.amount)}</span>
                     <ChevronRight size={18} className="shrink-0 text-muted" />
                   </button>
                 </li>

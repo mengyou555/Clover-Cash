@@ -2,6 +2,7 @@ import type { Account, Category, Transaction } from '../db/types';
 import type { Lang } from '../i18n';
 import { formatExportDateTime, startOfMonth } from './datetime';
 import { accountBalance, accountEffect, summarize } from './ledger';
+import { categoryLabel } from './categories';
 
 /** A date cell; the writer turns it into a real Excel date (xlsx) or "DD/MM/YYYY HH:mm" text (csv). */
 export interface DateCell {
@@ -83,7 +84,7 @@ export function buildExport({ txs, categories, accounts, allAccountTxs, lang, di
       // Plain-text twin of the date for viewers that ignore Excel date formats (Sheets, Numbers, web).
       formatExportDateTime(t.datetime),
       l.types[t.type],
-      name(cat ?? acc),
+      cat ? categoryLabel(cat, categories, display) : name(acc),
       t.type === 'income' ? money(t.amount) : null,
       t.type === 'expense' ? money(t.amount) : null,
       name(pay),

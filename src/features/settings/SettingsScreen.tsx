@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import {
   CalendarRange, Check, ChevronRight, CreditCard, FileSpreadsheet, FolderOpen, HandCoins, PiggyBank, Receipt, Repeat, Save,
   ArchiveRestore, BellRing, ScanText, Trash2, Target, UserRound, RotateCcw, type LucideIcon,
+  Tags,
 } from 'lucide-react';
 import { BackupError, backupFileName, createBackup, parseBackup, serializeBackup, type BackupFile } from '../../db/backup';
 import type { RecurringRule, Transaction } from '../../db/types';
@@ -30,6 +31,7 @@ import { NameSheet } from './NameSheet';
 import { NotificationsGroup } from './NotificationsGroup';
 import { RecurringScreen } from './RecurringScreen';
 import { TrashScreen } from './TrashScreen';
+import { TagManagerScreen } from './TagManagerScreen';
 
 const MANAGE_ROWS: { kind: ManageKind; icon: LucideIcon }[] = [
   { kind: 'expense', icon: Receipt },
@@ -44,7 +46,7 @@ const LANGUAGE_OPTIONS = [
 ];
 
 type Sheet = 'name' | 'goal' | 'monthlyGoal' | 'export';
-type Page = { manage: ManageKind } | 'recurring' | 'trash';
+type Page = { manage: ManageKind } | 'recurring' | 'trash' | 'tags';
 
 interface SettingsScreenProps {
   onToast: (text: string) => void;
@@ -87,6 +89,7 @@ export function SettingsScreen({ onToast, onEditRule, onEditTransaction }: Setti
     }
   };
   const trashCount = useLiveQuery(() => db.trash.count(), []);
+  const tagCount = useLiveQuery(() => db.tags.count(), []);
   const counts = useLiveQuery(async () => {
     const [cats, accs, rules] = await Promise.all([db.categories.toArray(), db.accounts.toArray(), db.recurring.count()]);
     const n: Record<string, number> = { recurring: rules };
@@ -95,6 +98,7 @@ export function SettingsScreen({ onToast, onEditRule, onEditTransaction }: Setti
   }, []);
 
   if (page === 'trash') return <TrashScreen onBack={() => setPage(undefined)} onToast={onToast} />;
+  if (page === 'tags') return <TagManagerScreen onBack={() => setPage(undefined)} onToast={onToast} />;
   if (page === 'recurring') return <RecurringScreen onBack={() => setPage(undefined)} onToast={onToast} onEdit={onEditRule} />;
   if (page) return <ManageListScreen kind={page.manage} onBack={() => setPage(undefined)} onToast={onToast} onEditTransaction={onEditTransaction} />;
 
@@ -137,6 +141,7 @@ export function SettingsScreen({ onToast, onEditRule, onEditTransaction }: Setti
           />
         ))}
         <Row icon={Repeat} label={t('recurring')} value={counts?.recurring ? String(counts.recurring) : ''} onClick={() => setPage('recurring')} />
+        <Row icon={Tags} label={t('tags')} value={tagCount ? String(tagCount) : ''} onClick={() => setPage('tags')} />
       </Group>
 
       <Group title={t('display')}>

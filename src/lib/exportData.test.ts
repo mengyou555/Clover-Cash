@@ -52,6 +52,20 @@ describe('buildExport', () => {
     expect(e.rows[1][6]).toBe('Cash');
   });
 
+  it('exports subcategory names with their parent', () => {
+    const parent = cat('food', 'อาหาร', 'expense');
+    const child = { ...cat('snacks', 'ของว่าง', 'expense'), parentId: parent.id };
+    const [sheet] = buildExport({
+      txs: [tx({ categoryId: child.id })],
+      categories: new Map([[parent.id, parent], [child.id, child]]),
+      accounts,
+      allAccountTxs: [],
+      lang: 'th',
+      display: (name) => name ?? '',
+    });
+    expect(sheet.rows[0][3]).toBe('อาหาร · ของว่าง');
+  });
+
   it('keeps every row the same width as the header', () => {
     for (const row of [...entries.rows, ...(entries.footer ?? [])]) expect(row).toHaveLength(entries.header.length);
   });

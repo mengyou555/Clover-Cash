@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { ArrowDownLeft, ArrowUpRight, ChevronDown, Coins, Link2, Repeat, Trash2, Wallet, X, Zap, type LucideIcon } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, ChevronDown, Coins, Link2, Repeat, Tag as TagIcon, Trash2, Wallet, X, Zap, type LucideIcon } from 'lucide-react';
 import { ItemAvatar } from '../../components/Icon';
 import { BottomSheet } from '../../components/BottomSheet';
 import { Numpad } from '../../components/numpad/Numpad';
@@ -21,7 +21,9 @@ import { slipKey, slipWarnings, type SlipWarning, isKBankSlip } from '../../lib/
 import { counterparty, isTopUp, kbankDateFromRef, receiverOf } from '../../lib/slip/parse';
 import type { SlipReading } from '../../lib/slip/readSlip';
 import type { EntryTemplate } from '../../lib/templates';
+import { categoryLabel, orderCategories } from '../../lib/categories';
 import { DateTimeField } from './DateTimeField';
+import { TagPickerSheet } from './TagPickerSheet';
 import { NoteInput } from './NoteInput';
 import { randomPlaceholder, TYPE_TABS } from './entryConfig';
 import { PickerSheet, type PickerItem } from './PickerSheet';
@@ -102,6 +104,7 @@ export function EntryScreen({
   /** null = "now" (follows the clock until the user edits it). */
   const [datetime, setDatetime] = useState<number | null>(editing?.datetime ?? null);
   const [note, setNote] = useState(source?.note ?? '');
+  const [tagIds, setTagIds] = useState<string[]>(source?.tagIds ?? []);
   const [placeholder, setPlaceholder] = useState(() => randomPlaceholder(source?.type ?? 'expense', t.lang));
   const [sheetOpen, setSheetOpen] = useState(false);
   /** Payment method; undefined = the default (Cash for new entries). */
@@ -112,6 +115,7 @@ export function EntryScreen({
     editingRule ? choiceFromRule(editingRule) : null,
   );
   const [repeatOpen, setRepeatOpen] = useState(false);
+  const [tagsOpen, setTagsOpen] = useState(false);
   /** Save was pressed without a category: the picker opens; saving still waits for the user. */
   const [, setPendingSave] = useState(false);
   const saving = useRef(false);
@@ -140,6 +144,7 @@ export function EntryScreen({
 
   const categories = useLiveQuery(() => db.categories.orderBy('order').toArray(), []);
   const accounts = useLiveQuery(() => db.accounts.orderBy('order').toArray(), []);
+  const tags = useLiveQuery(() => db.tags.orderBy('order').toArray(), []) ?? [];
 
   const effectivePaymentIdNow = paymentId ?? (isEdit ? undefined : cashAccountId || undefined);
   const effectivePaymentId = effectivePaymentIdNow;
@@ -149,18 +154,40 @@ export function EntryScreen({
     if (type === 'transfer') {
       return (accounts ?? []).filter((a) => a.id !== effectivePaymentId && (!a.archived || a.id === selectedId));
     }
-    const source = isPL(type) ? categories : accounts;
-    // Keep an archived item visible if the entry being edited still uses it.
-    return (source ?? []).filter(
-      (x) => x.kind === type && !('system' in x && x.system) && (!x.archived || x.id === selectedId)
-        && !(type === 'income' && x.name === 'ทิป' && x.id !== selectedId),
+    if (isPL(type)) {
+      // Keep an archived category visible if the entry being edited still uses it.
+      const visible = (categories ?? []).filter(
+        (category) => category.kind === type && !category.system && (!category.archived || category.id === selectedId)
+          && !(type === 'income' && category.name === 'ทิป' && category.id !== selectedId),
+      );
+      return orderCategories(visible);
+    }
+    return (accounts ?? []).filter(
+      (account) => account.kind === type && (!account.archived || account.id === selectedId),
     );
   }, [type, categories, accounts, selectedId, effectivePaymentId]);
+  const categoryMap = useMemo(
+    () => new Map((categories ?? []).map((category) => [category.id, category])),
+    [categories],
+  );
+  const pickerItems = useMemo(
+    () => items.map((item) => {
+      if (!isPL(type)) return item;
+      const category = categoryMap.get(item.id);
+      const parent = category?.parentId ? categoryMap.get(category.parentId) : undefined;
+      return parent ? { ...item, parentName: t.display(parent.name) } : item;
+    }),
+    [items, type, categoryMap, t],
+  );
 
   const tab = TYPE_TABS.find((x) => x.type === type)!;
   // Income, Expense, Transfer at the top. A legacy asset/liability entry opened from History keeps its tab.
   const visibleTabs = TYPE_TABS.filter((x) => isPL(x.type) || x.type === 'transfer' || x.type === source?.type);
   const selected = items.find((i) => i.id === selectedId);
+  const selectedCategory = isPL(type) ? categories?.find((category) => category.id === selectedId) : undefined;
+  const selectedLabel = selectedCategory
+    ? categoryLabel(selectedCategory, categoryMap, t.display)
+    : selected && t.display(selected.name);
   const linkedAccount = accounts?.find((a) => a.id === linkedAccountId);
 
   const paymentAccount = accounts?.find((a) => a.id === effectivePaymentId);
@@ -190,7 +217,10 @@ export function EntryScreen({
   const payLabel = type === 'transfer' ? t('transferFrom') : type === 'expense' ? t('payWith') : t('receiveInto');
   /** Toast/label text for an entry: the category or account, or "From → To" for a transfer. */
   const entryLabel = (txType: TransactionType, item: Category | Account, fromId?: string) => {
-    if (txType !== 'transfer') return t.display(item.name);
+    if (txType !== 'transfer') {
+      const category = isPL(txType) ? categoryMap.get(item.id) : undefined;
+      return category ? categoryLabel(category, categoryMap, t.display) : t.display(item.name);
+    }
     const from = accounts?.find((a) => a.id === fromId);
     return `${from ? t.display(from.name) : '?'} → ${t.display(item.name)}`;
   };
@@ -238,6 +268,7 @@ export function EntryScreen({
     const slipParty = slip ? counterparty(slip.reading.parsed, type)?.name : editing?.slipParty;
     const base = {
       amount: satang, datetime: datetime ?? Date.now(), note: note.trim(),
+      ...(tagIds.length && { tagIds }),
       ...(showTipInput && tipSatang > 0 && { tipAmount: tipSatang }),
       ...(slipRef && { slipRef }), ...(slipParty && { slipParty }), ...(notExpense && { notExpense }),
     };
@@ -271,7 +302,12 @@ export function EntryScreen({
   };
   const confirmTip = () => {
     if (tipSatang <= 0) {
-      onError(t('tipRequired'));
+      setTipAskOpen(false);
+      setTipEnabled(false);
+      setTipAmount('');
+      setTipEntryPending(false);
+      setAmountTarget('amount');
+      continueToReceive();
       return;
     }
     if (tipSatang > satang) {
@@ -289,10 +325,10 @@ export function EntryScreen({
     saving.current = true;
     try {
       const template = type === 'transfer'
-        ? { type, amount: satang, accountId: item.id, paymentAccountId: effectivePaymentId, note: note.trim() }
+        ? { type, amount: satang, accountId: item.id, paymentAccountId: effectivePaymentId, note: note.trim(), tagIds }
         : isPL(type)
-          ? { type, amount: satang, categoryId: item.id, accountId: linkedId, paymentAccountId: effectivePaymentId, note: note.trim() }
-          : { type, amount: satang, accountId: item.id, direction, note: note.trim() };
+          ? { type, amount: satang, categoryId: item.id, accountId: linkedId, paymentAccountId: effectivePaymentId, note: note.trim(), tagIds }
+          : { type, amount: satang, accountId: item.id, direction, note: note.trim(), tagIds };
       await updateRule(rule.id, template, repeat);
       onSaved(t('ruleUpdated'));
     } catch {
@@ -310,7 +346,7 @@ export function EntryScreen({
         type: tpl.type, amount: tpl.amount, categoryId: tpl.categoryId, accountId: tpl.accountId,
         // Templates learned before payment methods existed fall back to the default (Cash).
         paymentAccountId: tpl.paymentAccountId ?? (isPL(tpl.type) ? cashAccountId || undefined : undefined),
-        direction: tpl.direction, datetime: Date.now(), note: '',
+        direction: tpl.direction, datetime: Date.now(), note: '', tagIds: tpl.tagIds,
       },
       entryLabel(tpl.type, item, tpl.paymentAccountId),
       null,
@@ -617,7 +653,7 @@ export function EntryScreen({
             {selected ? (
               <>
                 <ItemAvatar icon={selected.icon} color={selected.color} size={32} />
-                <span className="flex-1 font-semibold">{t.display(selected.name)}</span>
+                <span className="flex-1 font-semibold">{selectedLabel}</span>
               </>
             ) : (
               <span className="flex-1 text-muted">{t(tab.pickerTitle)}</span>
@@ -716,6 +752,23 @@ export function EntryScreen({
           </div>
 
           <NoteInput value={note} onChange={setNote} onSubmit={() => save()} placeholder={placeholder} history={noteHistory} />
+          <button
+            type="button"
+            onClick={() => setTagsOpen(true)}
+            className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-surface-2"
+          >
+            <TagIcon size={20} strokeWidth={1.75} className="text-muted" />
+            <span className="flex-1 text-muted">{t('tags')}</span>
+            <span className="flex min-w-0 flex-wrap justify-end gap-1">
+              {tagIds.map((id) => tags.find((tag) => tag.id === id)).filter((tag) => !!tag).map((tag) => (
+                <span key={tag.id} className="max-w-28 truncate rounded-full border px-2 py-0.5 text-xs font-semibold" style={{ borderColor: tag.color }}>
+                  {tag.name}
+                </span>
+              ))}
+              {!tagIds.length && <span className="text-muted">{t('notSet')}</span>}
+            </span>
+            <ChevronDown size={18} className="text-muted" />
+          </button>
         </div>
       </div>
 
@@ -758,18 +811,26 @@ export function EntryScreen({
           onSave={() => (tipEntryPending ? confirmTip() : save())}
           canSave={satang > 0 && (!showTipInput || tipSatang <= satang)}
           saveLabel={tipEntryPending ? t('confirm') : undefined}
-          keyboardEnabled={!sheetOpen && !paySheetOpen && !repeatOpen && !topUpAsk && !tipAskOpen}
+          keyboardEnabled={!sheetOpen && !paySheetOpen && !repeatOpen && !tagsOpen && !topUpAsk && !tipAskOpen}
         />
       </div>
 
       <PickerSheet
         open={sheetOpen}
         title={t(tab.pickerTitle)}
-        items={items}
+        items={pickerItems}
         groups={toGroups}
         selectedId={selectedId}
         onSelect={onPick}
         onClose={closeSheet}
+      />
+
+      <TagPickerSheet
+        open={tagsOpen}
+        tags={tags}
+        selectedIds={tagIds}
+        onToggle={(id) => setTagIds((selected) => selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id])}
+        onClose={() => setTagsOpen(false)}
       />
 
       <PickerSheet
@@ -804,7 +865,7 @@ export function EntryScreen({
         onClose={() => setRepeatOpen(false)}
       />
 
-      <BottomSheet open={tipAskOpen} onClose={() => setTipAskOpen(false)} title={t('customerTipAsk')}>
+      <BottomSheet open={tipAskOpen} onClose={skipTip} title={t('customerTipAsk')}>
         <p className="px-2 pb-3 text-muted">{t('customerTipAskBody')}</p>
         <div className="space-y-2 px-2">
           <button
@@ -813,13 +874,6 @@ export function EntryScreen({
             className="w-full rounded-2xl bg-accent py-3.5 font-bold text-on-accent active:scale-[0.98]"
           >
             {t('tipYes')}
-          </button>
-          <button
-            type="button"
-            onClick={skipTip}
-            className="w-full rounded-2xl bg-surface-2 py-3.5 font-bold active:scale-[0.98]"
-          >
-            {t('tipNo')}
           </button>
         </div>
       </BottomSheet>

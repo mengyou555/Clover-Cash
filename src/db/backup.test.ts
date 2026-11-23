@@ -3,6 +3,7 @@ import { BackupError, backupFileName, createBackup, parseBackup, restoreBackup, 
 import { db } from './db';
 import { createRule } from './recurring';
 import { addTransaction, getAccountBalance } from './transactions';
+import { saveCategory, saveTag } from './catalog';
 
 beforeEach(async () => {
   await db.delete();
@@ -44,6 +45,35 @@ describe('backup & restore', () => {
     expect(await db.recurring.count()).toBe(1);
     expect((await db.settings.get('language'))?.value).toBe('en');
     expect(await getAccountBalance(cashId)).toBe(50000 - 12000);
+  });
+
+  it('backs up and restores tags and tagged transactions', async () => {
+    const fuel = (await db.categories.toArray()).find((c) => c.name === 'น้ำมัน')!;
+    const tagId = await saveTag('บ้าน');
+    await addTransaction({ type: 'expense', amount: 100, categoryId: fuel.id, tagIds: [tagId], datetime: 1, note: '' });
+    const backup = parseBackup(serializeBackup(await createBackup()));
+    expect(backup.data.tags).toHaveLength(1);
+    await restoreBackup(backup);
+    expect(await db.tags.get(tagId)).toMatchObject({ name: 'บ้าน' });
+    expect((await db.transactions.toArray())[0].tagIds).toEqual([tagId]);
+  });
+
+  it('backs up and restores subcategory parent relationships', async () => {
+    const parentId = await saveCategory({ name: 'มื้ออาหาร', icon: 'utensils', color: '#ff984a', kind: 'expense' });
+    const childId = await saveCategory({
+      name: 'ของว่าง', icon: 'cookie', color: '#ffd53f', kind: 'expense', parentId,
+    });
+    const backup = parseBackup(serializeBackup(await createBackup()));
+    await restoreBackup(backup);
+    expect((await db.categories.get(childId))?.parentId).toBe(parentId);
+  });
+
+  it('loads a schema 9 backup that predates tags', async () => {
+    const raw = JSON.parse(serializeBackup(await createBackup())) as Record<string, unknown>;
+    const data = raw.data as Record<string, unknown>;
+    delete data.tags;
+    raw.schema = 9;
+    expect(parseBackup(JSON.stringify(raw)).data.tags).toEqual([]);
   });
 
   it('replaces rather than merges', async () => {

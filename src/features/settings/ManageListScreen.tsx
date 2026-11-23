@@ -19,6 +19,7 @@ import { AccountHistoryScreen } from './AccountHistoryScreen';
 import { useT, type MessageKey } from '../../i18n';
 import { formatBaht } from '../../lib/money';
 import { CATEGORY_PALETTE, NEUTRAL } from '../../lib/palette';
+import { orderCategories } from '../../lib/categories';
 import { isAccountKind, ItemEditorSheet, type ManageKind } from './ItemEditorSheet';
 
 export const MANAGE_TITLES: Record<ManageKind, MessageKey> = {
@@ -45,10 +46,16 @@ export function ManageListScreen({ kind, onBack, onToast, onEditTransaction }: M
   const items = useLiveQuery(
     async () => {
       const rows: Item[] = await db.table(table).where('kind').equals(kind).sortBy('order');
-      return rows.filter((r) => !r.archived && !('system' in r && r.system));
+      const visible = rows.filter((r) => !r.archived && !('system' in r && r.system));
+      if (accountKind) return visible;
+      return orderCategories(visible as Category[]);
     },
-    [table, kind],
+    [table, kind, accountKind],
   );
+  const categoryChoices = useLiveQuery(
+    () => isAccountKind(kind) ? Promise.resolve([] as Category[]) : db.categories.where('kind').equals(kind).toArray(),
+    [kind],
+  ) ?? [];
   const accounts = useLiveQuery(() => db.accounts.orderBy('order').toArray(), []) ?? [];
   const balances = useAccountBalances();
 
@@ -84,6 +91,7 @@ export function ManageListScreen({ kind, onBack, onToast, onEditTransaction }: M
       open={!!editor}
       kind={kind}
       item={editorItem}
+      categories={categoryChoices}
       suggestedColor={suggestedColor}
       accounts={accounts}
       currentBalance={editorItem && 'openingBalance' in editorItem ? balances?.get(editorItem.id) : undefined}
@@ -125,6 +133,11 @@ export function ManageListScreen({ kind, onBack, onToast, onEditTransaction }: M
                     ? formatBaht(balances?.get(item.id) ?? item.openingBalance)
                     : item.defaultAccountId && t.display(accountsById.get(item.defaultAccountId)?.name)
                 }
+                parentName={
+                  !('openingBalance' in item) && item.parentId
+                    ? t.display(categoryChoices.find((category) => category.id === item.parentId)?.name)
+                    : undefined
+                }
                 linked={!('openingBalance' in item) && !!item.defaultAccountId}
                 onEdit={() => (accountKind ? setHistoryId(item.id) : setEditor({ item }))}
               />
@@ -149,11 +162,12 @@ export function ManageListScreen({ kind, onBack, onToast, onEditTransaction }: M
 interface SortableRowProps {
   item: Item;
   detail?: string | false;
+  parentName?: string;
   linked: boolean;
   onEdit: () => void;
 }
 
-function SortableRow({ item, detail, linked, onEdit }: SortableRowProps) {
+function SortableRow({ item, detail, parentName, linked, onEdit }: SortableRowProps) {
   const t = useT();
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } =
     useSortable({ id: item.id });
@@ -176,7 +190,10 @@ function SortableRow({ item, detail, linked, onEdit }: SortableRowProps) {
       </button>
       <button type="button" onClick={onEdit} className="flex min-w-0 flex-1 items-center gap-3 py-3 pr-4 pl-2 text-left">
         <ItemAvatar icon={item.icon} color={item.color} />
-        <span className="min-w-0 flex-1 truncate font-semibold">{t.display(item.name)}</span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate font-semibold">{t.display(item.name)}</span>
+          {parentName && <span className="block truncate text-xs text-muted">{t('subcategoryOf', { name: parentName })}</span>}
+        </span>
         {detail && (
           <span className="flex shrink-0 items-center gap-1 text-sm text-muted tabular-nums">
             {linked && <Wallet size={14} />}

@@ -1,11 +1,18 @@
 import { uuid } from '../lib/uuid';
+import { CATEGORY_PALETTE } from '../lib/palette';
 import { db } from './db';
 import { ADJUSTMENT_CATEGORY_ID } from './seed';
 import { addTransaction, getAccountBalance } from './transactions';
-import type { Account, Category, Satang } from './types';
+import type { Account, Category, Satang, Tag } from './types';
 
-export type CategoryInput = Pick<Category, 'name' | 'icon' | 'color' | 'kind' | 'defaultAccountId' | 'notExpense'>;
+export type CategoryInput = Pick<Category, 'name' | 'icon' | 'color' | 'kind' | 'parentId' | 'defaultAccountId' | 'notExpense'>;
 export type AccountInput = Pick<Account, 'name' | 'icon' | 'color' | 'kind' | 'openingBalance'>;
+
+function cleanTagName(name: string): string {
+  const n = name.trim();
+  if (!n) throw new Error('tag name is required');
+  return n.slice(0, 30);
+}
 
 function cleanName(name: string): string {
   const n = name.trim();
@@ -21,13 +28,31 @@ async function nextOrder(table: 'categories' | 'accounts', kind: string): Promis
 /** Creates (no id) or updates (id) a category. New ones go to the end of their list. */
 export async function saveCategory(input: CategoryInput, id?: string): Promise<string> {
   const data = { ...input, name: cleanName(input.name) };
+  const existingCategory = id ? await db.categories.get(id) : undefined;
+  if (id && !existingCategory) throw new Error(`category ${id} not found`);
+  const children = id ? await db.categories.filter((category) => category.parentId === id).toArray() : [];
+  if (children.some((category) => category.kind !== data.kind)) {
+    throw new Error('a parent category must keep its children kind');
+  }
+  if (data.parentId && children.length) {
+    throw new Error('a category with subcategories cannot become a subcategory');
+  }
+  if (data.parentId) {
+    if (data.parentId === id) throw new Error('a category cannot be its own parent');
+    const parent = await db.categories.get(data.parentId);
+    const preservingArchivedParent = existingCategory?.parentId === data.parentId;
+    if (!parent || parent.kind !== data.kind || (parent.archived && !preservingArchivedParent) || parent.system || parent.parentId) {
+      throw new Error('invalid parent category');
+    }
+  }
   if (id) {
     // put (not update) so clearing the auto-link really removes the field.
-    const existing = await db.categories.get(id);
+    const existing = existingCategory;
     if (!existing) throw new Error(`category ${id} not found`);
     const next: Category = { ...existing, ...data };
     if (!data.defaultAccountId) delete next.defaultAccountId;
     if (!data.notExpense) delete next.notExpense;
+    if (!data.parentId) delete next.parentId;
     await db.transaction('rw', db.categories, db.transactions, async () => {
       await db.categories.put(next);
       // "Count as expense" applies to every entry in the category, past ones included.
@@ -42,8 +67,48 @@ export async function saveCategory(input: CategoryInput, id?: string): Promise<s
   }
   const newId = uuid();
   if (!data.notExpense) delete data.notExpense;
+  if (!data.parentId) delete data.parentId;
   await db.categories.add({ ...data, id: newId, order: await nextOrder('categories', input.kind), archived: false });
   return newId;
+}
+
+/** Creates or renames a tag, keeping names unique without regard to case. */
+export async function saveTag(name: string, id?: string): Promise<string> {
+  const clean = cleanTagName(name);
+  const normalized = clean.normalize('NFKC').toLocaleLowerCase();
+  const duplicate = (await db.tags.toArray()).find(
+    (tag) => tag.id !== id && tag.name.normalize('NFKC').toLocaleLowerCase() === normalized,
+  );
+  if (duplicate) throw new Error('tag already exists');
+
+  if (id) {
+    const existing = await db.tags.get(id);
+    if (!existing) throw new Error(`tag ${id} not found`);
+    await db.tags.put({ ...existing, name: clean });
+    return id;
+  }
+
+  const tags = await db.tags.toArray();
+  const tag: Tag = {
+    id: uuid(),
+    name: clean,
+    color: CATEGORY_PALETTE[tags.length % CATEGORY_PALETTE.length],
+    order: tags.reduce((max, current) => Math.max(max, current.order), -1) + 1,
+  };
+  await db.tags.add(tag);
+  return tag.id;
+}
+
+/** Removes a tag and its references from all transactions atomically. */
+export async function removeTag(id: string): Promise<void> {
+  await db.transaction('rw', db.tags, db.transactions, async () => {
+    await db.transactions.where('tagIds').equals(id).modify((tx) => {
+      const remaining = (tx.tagIds ?? []).filter((tagId) => tagId !== id);
+      if (remaining.length) tx.tagIds = remaining;
+      else delete tx.tagIds;
+    });
+    await db.tags.delete(id);
+  });
 }
 
 export async function saveAccount(input: AccountInput, id?: string): Promise<string> {
@@ -66,7 +131,8 @@ export async function removeCategory(id: string): Promise<'deleted' | 'archived'
   return db.transaction('rw', db.categories, db.transactions, async () => {
     if ((await db.categories.get(id))?.system) throw new Error('system categories cannot be removed');
     const used = await db.transactions.where('categoryId').equals(id).count();
-    if (used) {
+    const hasChildren = (await db.categories.filter((category) => category.parentId === id).count()) > 0;
+    if (used || hasChildren) {
       await db.categories.update(id, { archived: true });
       return 'archived';
     }
