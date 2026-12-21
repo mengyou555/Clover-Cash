@@ -59,9 +59,11 @@ export function RecurringScreen({ onBack, onToast, onEdit }: RecurringScreenProp
       <ul className="mt-4 space-y-3">
         {rules?.map((rule) => {
           const { template } = rule;
-          const item = (template.categoryId && lookups.categories.get(template.categoryId)) ||
-            (template.accountId && lookups.accounts.get(template.accountId)) || undefined;
-          const category = template.categoryId ? lookups.categories.get(template.categoryId) : undefined;
+          const item = template.type === 'debt_payment'
+            ? template.accountId ? lookups.accounts.get(template.accountId) : undefined
+            : (template.categoryId && lookups.categories.get(template.categoryId)) ||
+              (template.accountId && lookups.accounts.get(template.accountId)) || undefined;
+          const category = template.type !== 'debt_payment' && template.categoryId ? lookups.categories.get(template.categoryId) : undefined;
           const itemName = category
             ? categoryLabel(category, lookups.categories, t.display)
             : t.display(item?.name);
@@ -75,10 +77,17 @@ export function RecurringScreen({ onBack, onToast, onEdit }: RecurringScreenProp
                 <ItemAvatar icon={item?.icon ?? 'receipt'} color={item?.color} />
                 <div className="min-w-0 flex-1">
                   <div className="truncate font-semibold">
-                    {template.note || (isTransfer ? `${t.display(payment?.name)} → ${t.display(item?.name)}` : itemName)}
+                    {template.note || (isTransfer ? `${t.display(payment?.name)} → ${t.display(item?.name)}`
+                      : template.type === 'debt_payment' ? `${t('debtPayment')} · ${itemName}` : itemName)}
                   </div>
                   <div className="truncate text-xs text-muted">
-                    {[repeatLabel(choiceFromRule(rule), t),payment && t.display(payment.name)].filter(Boolean).join(' · ')}
+                    {[
+                      repeatLabel(choiceFromRule(rule), t),
+                      payment && t.display(payment.name),
+                      template.type === 'debt_payment' && t('principalAmountDisplay', { amount: formatBaht(template.principalAmount ?? template.amount) }),
+                      template.type === 'debt_payment' && template.interestAmount
+                        ? t('interestAmountDisplay', { amount: formatBaht(template.interestAmount) }) : undefined,
+                    ].filter(Boolean).join(' · ')}
                   </div>
                 </div>
                 <span className={`font-bold tabular-nums ${isTransfer ? 'text-asset' : amount < 0 ? 'text-expense' : 'text-income'}`}>

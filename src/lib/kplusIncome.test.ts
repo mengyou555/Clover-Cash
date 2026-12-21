@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { db } from '../db/db';
-import { importKPlusNotification, KPLUS_CATEGORY, parseKPlusNotification } from './kplusIncome';
+import { importBankNotification, KPLUS_CATEGORY, parseKPlusNotification } from './kplusIncome';
 
 describe('parseKPlusNotification', () => {
   it('reads money coming in', () => {
@@ -13,15 +13,15 @@ describe('parseKPlusNotification', () => {
   });
 });
 
-describe('importKPlusNotification', () => {
+describe('importBankNotification', () => {
   beforeEach(async () => {
     await db.delete();
     await db.open();
   });
   const n = { id: 'k1', time: new Date(2026, 9, 28, 15, 22).getTime(), title: 'รายการเงินเข้า', text: 'บัญชี xxx  จำนวนเงิน 100.00 บาท' };
   it('records income in รายรับจากลูกค้า, once', async () => {
-    expect(await importKPlusNotification(n)).toBe(true);
-    expect(await importKPlusNotification(n)).toBe(false);
+    expect(await importBankNotification(n)).toBe(true);
+    expect(await importBankNotification(n)).toBe(false);
     const txs = await db.transactions.toArray();
     expect(txs).toHaveLength(1);
     const cat = await db.categories.get(txs[0].categoryId!);
@@ -33,15 +33,24 @@ describe('importKPlusNotification', () => {
   it('links to an entry already typed by hand instead of duplicating', async () => {
     const inc = (await db.categories.toArray()).find((c) => c.kind === 'income')!;
     await db.transactions.add({ id: 'h', type: 'income', amount: 10000, categoryId: inc.id, datetime: n.time + 60_000, note: '', createdAt: 1, updatedAt: 1 });
-    expect(await importKPlusNotification(n)).toBe(false);
+    expect(await importBankNotification(n)).toBe(false);
     expect(await db.transactions.count()).toBe(1);
     expect((await db.transactions.get('h'))?.slipRef).toBe('kplus:k1');
   });
   it('does not duplicate income already recorded from the slip of the same transfer', async () => {
     const inc = (await db.categories.toArray()).find((c) => c.kind === 'income')!;
     await db.transactions.add({ id: 's', type: 'income', amount: 10000, categoryId: inc.id, datetime: n.time + 60_000, note: '', slipRef: '004:046302X', createdAt: 1, updatedAt: 1 });
-    expect(await importKPlusNotification(n)).toBe(false);
+    expect(await importBankNotification(n)).toBe(false);
     expect(await db.transactions.count()).toBe(1);
     expect((await db.transactions.get('s'))?.slipRef).toBe('004:046302X');
+  });
+  it('does not insert the same notification twice when imported concurrently', async () => {
+    const [first, second] = await Promise.all([
+      importBankNotification(n),
+      importBankNotification(n),
+    ]);
+    expect(first).toBe(true);
+    expect(second).toBe(false);
+    expect(await db.transactions.count()).toBe(1);
   });
 });

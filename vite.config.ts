@@ -51,6 +51,14 @@ export default defineConfig({
   // Relative asset paths so the same build loads from file:// in Electron
   // and from https://localhost in Capacitor.
   base: './',
+  build: {
+    rollupOptions: {
+      input: {
+        app: 'index.html',
+        recurringWorker: 'recurring-worker.html',
+      },
+    },
+  },
   test: {
     environment: 'node',
     setupFiles: ['fake-indexeddb/auto'],

@@ -5,6 +5,7 @@ import { ItemAvatar } from '../../components/Icon';
 import { PageHeader } from '../../components/PageHeader';
 import { TransactionRow } from '../../components/TransactionRow';
 import { useAccountBalance, useDayStart, useLookups } from '../../db/queries';
+import { useSettings } from '../../db/settings';
 import { transactionsForAccount } from '../../db/transactions';
 import type { Account, Transaction } from '../../db/types';
 import { useT } from '../../i18n';
@@ -16,7 +17,8 @@ import { formatBaht } from '../../lib/money';
 interface AccountHistoryScreenProps {
   account: Account;
   onBack: () => void;
-  onEditAccount: () => void;
+  /** Shows the pencil that opens the account editor. */
+  onEditAccount?: () => void;
   onEditTransaction: (tx: Transaction) => void;
 }
 
@@ -26,8 +28,10 @@ interface AccountHistoryScreenProps {
  */
 export function AccountHistoryScreen({ account, onBack, onEditAccount, onEditTransaction }: AccountHistoryScreenProps) {
   const t = useT();
+  const { hiddenBalanceAccountIds } = useSettings();
   const todayStart = useDayStart();
   const balance = useAccountBalance(account.id) ?? account.openingBalance;
+  const balanceHidden = account.kind === 'asset' && hiddenBalanceAccountIds.includes(account.id);
   const lookups = useLookups();
   const txs = useLiveQuery(async () => (await transactionsForAccount(account.id)).sort((a, b) => b.datetime - a.datetime), [account.id]);
 
@@ -49,19 +53,19 @@ export function AccountHistoryScreen({ account, onBack, onEditAccount, onEditTra
       <PageHeader
         title={t.display(account.name)}
         onBack={onBack}
-        action={
+        action={onEditAccount && (
           <button type="button" onClick={onEditAccount} aria-label={t('editAccount')} className="rounded-full p-2 text-muted active:bg-surface-2">
             <Pencil size={20} />
           </button>
-        }
+        )}
       />
 
       <section className="mt-4 flex items-center gap-4 rounded-3xl bg-surface p-5">
         <ItemAvatar icon={account.icon} color={account.color} size={48} />
         <div className="min-w-0">
           <div className="text-sm font-semibold text-muted">{t('currentBalance')}</div>
-          <div className={`font-bold tracking-tight tabular-nums ${balance < 0 ? 'text-expense' : 'text-text'} ${fitText(formatBaht(balance), FIT_HERO, 'text-2xl')}`}>
-            {formatBaht(balance)}
+          <div className={`font-bold tracking-tight tabular-nums ${balance < 0 ? 'text-expense' : 'text-text'} ${fitText(balanceHidden ? t('hiddenBalance') : formatBaht(balance), FIT_HERO, 'text-2xl')}`}>
+            {balanceHidden ? t('hiddenBalance') : formatBaht(balance)}
           </div>
         </div>
       </section>

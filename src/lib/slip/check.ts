@@ -1,4 +1,4 @@
-import type { ParsedSlip } from './parse';
+import { isMakeRef, type ParsedSlip } from './parse';
 import type { SlipQr } from './qr';
 
 /**
@@ -69,20 +69,46 @@ export function partyKey(name: string): string {
 }
 
 /**
- * Only KBank slips are read (K PLUS, and MAKE by KBank transfers into K PLUS). Trusts the slip QR's
- * sending bank; without a QR, the printed sender must be KBank. E-wallet slips and a KBank account
- * as the receiver (e.g. TrueMoney → own KBank) don't count.
- */
-/**
- * A slip from KBank's MAKE app. The user only moves money from MAKE into K PLUS, so it is money coming
- * in. MAKE references start "046…" (K PLUS: "016…"); the word "MAKE" on the slip also counts.
+ * A slip from KBank's MAKE app: money going out of MAKE. Its references start "046…" (K PLUS: "016…");
+ * the word "MAKE" on the slip also counts.
  */
 export function isMakeSlip(qr: SlipQr | null | undefined, parsed: ParsedSlip): boolean {
-  const ref = (qr?.kind === 'bank' ? qr.ref : undefined) ?? parsed.ref ?? '';
-  return !!parsed.makeApp || /^046\d{3}/.test(ref);
+  return qr?.kind === 'bank' ? isMakeRef(qr.ref) || (!!parsed.makeApp && qr.bank === '004' && !/^016/.test(qr.ref)) : !!parsed.makeApp;
 }
 
+/** The slip shows the user's own name on both sides: MAKE shortens the sender to "first name + initial". */
+export function isOwnMakeTransfer(sender: string | undefined, receiver: string | undefined): boolean {
+  if (!sender || !receiver || !/\S{3,}\s+[ก-ฮa-z]\.?$/i.test(sender)) return false;
+  return partyKey(receiver).startsWith(partyKey(sender));
+}
+
+/**
+ * The sender's printed initial fits the receiver's surname ("วิชญ์ ร" → "© nF รักดี"). Rare letters in a
+ * first name are often misread, so this is a hint only: it needs other proof that the money is the user's own.
+ */
+export function surnameFits(sender: string | undefined, receiver: string | undefined): boolean {
+  const initial = /\s([ก-ฮเ-ไa-z])\.?$/i.exec(sender?.trim() ?? '')?.[1];
+  const words = receiver?.trim().split(/\s+/) ?? [];
+  return !!initial && words.length > 1 && words[words.length - 1].toLowerCase().startsWith(initial.toLowerCase());
+}
+
+/** Both names end in a surname starting with the same letter; true when either name is unknown. */
+export function sameSurnameInitial(a: string | undefined, b: string | undefined): boolean {
+  const initial = (name: string | undefined) => (name?.trim().split(/\s+/) ?? []).at(-1)?.[0]?.toLowerCase();
+  return !initial(a) || !initial(b) || initial(a) === initial(b);
+}
+
+/** Money sent at `sent` can be what arrived at `arrived`: within two minutes, allowing for clocks slightly apart. */
+export const arrivedRightAfter = (sent: number, arrived: number) => arrived - sent >= -30_000 && arrived - sent <= 2 * 60_000;
+
+/**
+ * Only KBank slips are read (K PLUS and MAKE by KBank). Trusts the slip QR's sending bank; without a
+ * QR, the printed sender must be KBank. E-wallet slips and a KBank account as the receiver (e.g.
+ * TrueMoney → own KBank) don't count.
+ */
 export function isKBankSlip(qr: SlipQr | null | undefined, parsed: ParsedSlip): boolean {
+  // A MAKE payment to a wallet or shop names it on the slip; the QR still proves it came from MAKE.
+  if (qr?.kind === 'bank' && qr.bank === '004' && isMakeRef(qr.ref)) return true;
   if (parsed.wallet) return false;
   if (qr) return qr.kind === 'bank' && qr.bank === '004';
   return parsed.senderBank === '004';

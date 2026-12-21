@@ -3,8 +3,8 @@ export type Satang = number;
 
 export type CategoryKind = 'income' | 'expense';
 export type AccountKind = 'asset' | 'liability';
-/** 'transfer' moves money between two accounts (paymentAccountId → accountId); it is never profit. */
-export type TransactionType = 'income' | 'expense' | 'asset' | 'liability' | 'transfer';
+/** Transfers only move balances; debt payments reduce a liability and expense only their interest. */
+export type TransactionType = 'income' | 'expense' | 'asset' | 'liability' | 'transfer' | 'debt_payment';
 
 export interface Category {
   id: string;
@@ -19,6 +19,8 @@ export interface Category {
   defaultAccountId?: string;
   /** Entries in this category are hidden from the Stats breakdown (e.g. credit top-ups); they still count toward profit. */
   notExpense?: boolean;
+  /** Expense categories: the most to spend here each calendar month, subcategories included. */
+  monthlyLimit?: Satang;
   order: number;
   archived: boolean;
   /**
@@ -46,6 +48,34 @@ export interface Account {
   archived: boolean;
 }
 
+export interface MonthlyGoal {
+  /** `${year}-${month padded to 2 digits}`, with month 1–12. */
+  id: string;
+  year: number;
+  month: number;
+  targetAmount: Satang;
+  /** Set when the user reset the goal: only entries from this moment on count. */
+  resetAt?: number;
+}
+
+export type TimedGoalKind = 'weekly' | 'custom';
+
+export interface TimedGoal {
+  id: string;
+  kind: TimedGoalKind;
+  targetAmount: Satang;
+  /** Local midnight; weekly goals use Monday of the selected week. */
+  startDate: number;
+  /** End of the goal period; custom goals store local midnight of the end date, inclusive in queries. */
+  endDate: number;
+  /** Weekly goals only: set when the user reset the goal, so only entries from this moment on count. */
+  resetAt?: number;
+}
+
+export function monthlyGoalId(year: number, month: number): string {
+  return `${year}-${String(month).padStart(2, '0')}`;
+}
+
 export interface Transaction {
   id: string;
   type: TransactionType;
@@ -53,6 +83,9 @@ export interface Transaction {
   amount: Satang;
   /** Portion of an income total that is a tip, shown separately in category statistics. */
   tipAmount?: Satang;
+  /** Required for debt_payment; principal + interest must equal amount. */
+  principalAmount?: Satang;
+  interestAmount?: Satang;
   /** Tags assigned by the user. */
   tagIds?: string[];
   /** Required for income/expense. */
@@ -85,6 +118,11 @@ export interface Transaction {
   notExpense?: boolean;
   /** Recorded from a bank slip: the other side's name (who was paid / who paid), to guess the category next time. */
   slipParty?: string;
+  /**
+   * Set on an expense from a slip whose receiver may be the user: if the same amount then arrives in
+   * the user's other bank app, the entry becomes a transfer.
+   */
+  maybeOwn?: boolean;
   createdAt: number;
   updatedAt: number;
 }
@@ -98,7 +136,7 @@ export type Frequency =
 
 export interface RecurringRule {
   id: string;
-  template: Pick<Transaction, 'type' | 'amount' | 'categoryId' | 'accountId' | 'paymentAccountId' | 'direction' | 'note' | 'tagIds'>;
+  template: Pick<Transaction, 'type' | 'amount' | 'categoryId' | 'accountId' | 'paymentAccountId' | 'direction' | 'principalAmount' | 'interestAmount' | 'note' | 'tagIds'>;
   frequency: Frequency;
   /** Used when frequency is 'weekly'. */
   weekdays: Weekday[];
@@ -114,8 +152,6 @@ export interface Settings {
   /** The first-run "what's your name?" sheet was shown (saved or dismissed), so don't ask again. */
   namePrompted: boolean;
   dailyGoal: Satang;
-  /** Monthly net-profit goal (0 = not set). */
-  monthlyGoal: Satang;
   theme: 'light' | 'dark' | 'system';
   accent: string;
   /** Theme set key (see PALETTES); 'classic' uses `accent`. */
@@ -149,8 +185,20 @@ export interface Settings {
   kplusNotif: boolean;
   /** K PLUS notification titles that weren't recognised (for learning new wording). */
   kplusUnknown: string[];
+  /** The same for MAKE by KBank. */
+  makeNotif: boolean;
+  /** MAKE notifications posted before this moment (epoch ms) are not imported. */
+  makeNotifSince: number;
+  /** "title · text" of MAKE notifications that weren't recognised, shown in Settings. */
+  makeUnknown: string[];
+  /** The same three for SCB EASY. */
+  scbNotif: boolean;
+  scbNotifSince: number;
+  scbUnknown: string[];
   /** Epoch ms the "time to back up" reminder was last shown. */
   backupRemindedAt: number;
+  /** Account IDs whose individual balances are hidden in the UI. */
+  hiddenBalanceAccountIds: string[];
 }
 
 /** A slip found by the gallery auto-import that needs the user (new party, or a doubtful read). */

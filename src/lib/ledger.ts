@@ -1,12 +1,13 @@
 import type { Account, Satang, Transaction } from '../db/types';
 
-/** How the entry reads to the rider: income/increase is +, expense/decrease is −, a transfer is unsigned. */
+/** How the entry reads to the rider: incoming is +, spending/decrease is −, a transfer is unsigned. */
 export function signedAmount(t: Pick<Transaction, 'type' | 'amount' | 'direction'>): Satang {
   switch (t.type) {
     case 'income':
     case 'transfer':
       return t.amount;
     case 'expense':
+    case 'debt_payment':
       return -t.amount;
     default:
       return t.direction === 'decrease' ? -t.amount : t.amount;
@@ -15,17 +16,17 @@ export function signedAmount(t: Pick<Transaction, 'type' | 'amount' | 'direction
 
 export interface DaySummary {
   income: Satang;
-  /** Expenses shown to the user: without the ones hidden from stats (credit top-ups). */
+  /** Counted expenses plus debt-payment interest; excludes categories hidden from Stats. */
   expense: Satang;
-  /** income − expense. Asset/liability entries never count toward profit. */
+  /** income − expense and interest. Transfers and balance-only entries never count toward profit. */
   net: Satang;
 }
 
 /**
  * Hidden expenses (`notExpense`, e.g. credit top-ups) are left out of the shown expense total but
- * still count toward profit, so net = income − every expense.
+ * still count toward profit. Debt-payment principal is excluded; interest counts as expense.
  */
-export function summarize(txs: Pick<Transaction, 'type' | 'amount' | 'notExpense'>[]): DaySummary {
+export function summarize(txs: Pick<Transaction, 'type' | 'amount' | 'notExpense' | 'interestAmount'>[]): DaySummary {
   let income = 0;
   let expense = 0;
   let hidden = 0;
@@ -34,17 +35,16 @@ export function summarize(txs: Pick<Transaction, 'type' | 'amount' | 'notExpense
     else if (t.type === 'expense') {
       if (t.notExpense) hidden += t.amount;
       else expense += t.amount;
-    }
+    } else if (t.type === 'debt_payment') expense += t.interestAmount ?? 0;
   }
   return { income, expense, net: income - expense - hidden };
 }
 
-type BalanceTx = Pick<Transaction, 'type' | 'amount' | 'direction' | 'accountId' | 'paymentAccountId'>;
+type BalanceTx = Pick<Transaction, 'type' | 'amount' | 'direction' | 'accountId' | 'paymentAccountId' | 'principalAmount'>;
 
 /**
- * How the payment method moves its account: expense paid from an asset lowers it (cash out) or adds to
- * a liability (card debt); income received raises an asset or pays a liability down. A transfer's From
- * account moves like an expense's payment method (money leaves it).
+ * How the payment method moves its account: expenses and debt payments spend the total amount;
+ * income raises an asset or pays a liability down.
  */
 export function paymentEffect(t: Pick<Transaction, 'type' | 'amount'>, kind: Account['kind']): Satang {
   if (t.type === 'asset' || t.type === 'liability') return 0;
@@ -54,13 +54,15 @@ export function paymentEffect(t: Pick<Transaction, 'type' | 'amount'>, kind: Acc
 
 /**
  * How one transaction moves its linked account's balance.
- * Balance-only entries move it by direction. Linked expense/income follow the money:
+ * Balance-only entries move it by direction. A debt payment reduces a liability by principal only.
+ * Linked expense/income follow the money:
  *   asset:     expense = money put in (+), income = money taken out (−)
  *   liability: expense = debt paid down (−), income = money borrowed (+)
  * A transfer's To account receives the money, like a linked expense.
  */
 export function accountEffect(t: BalanceTx, kind: Account['kind']): Satang {
   if (t.type === 'asset' || t.type === 'liability') return t.direction === 'decrease' ? -t.amount : t.amount;
+  if (t.type === 'debt_payment') return kind === 'liability' ? -(t.principalAmount ?? t.amount) : 0;
   const intoAccount = t.type === 'expense' || t.type === 'transfer' ? t.amount : -t.amount;
   return kind === 'asset' ? intoAccount : -intoAccount;
 }
@@ -135,7 +137,9 @@ const NO_GOAL_MIN = 50_000;
  * big as the goal), +1 the right end (goal reached). Without a goal the scale adapts to the day.
  */
 export function gaugePosition(net: Satang, goal: Satang): { value: number; scale: Satang } {
-  const scale = goal > 0 ? goal : Math.max(NO_GOAL_MIN, Math.ceil((Math.abs(net) * 1.25) / 10_000) * 10_000);
+  const scale = goal > 0
+    ? Math.max(50_000, Math.ceil((goal * 1.5) / 50_000) * 50_000)
+    : Math.max(NO_GOAL_MIN, Math.ceil((Math.abs(net) * 1.25) / 10_000) * 10_000);
   return { value: Math.max(-1, Math.min(1, net / scale)), scale };
 }
 

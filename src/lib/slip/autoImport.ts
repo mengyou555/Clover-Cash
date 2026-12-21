@@ -1,14 +1,14 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { db } from '../../db/db';
 import { setSetting } from '../../db/settings';
-import { accountForBank, findSlipEntry, lastEntryForParty } from '../../db/slips';
+import { accountForBank, findSlipEntry, lastEntryForParty, makeAccount } from '../../db/slips';
 import { addTransaction, type NewTransaction } from '../../db/transactions';
 import type { Category } from '../../db/types';
 import { NEUTRAL } from '../palette';
 import { uuid } from '../uuid';
-import { isKBankSlip, isMakeSlip, slipKey, slipWarnings } from './check';
+import { arrivedRightAfter, isKBankSlip, isMakeSlip, isOwnMakeTransfer, sameSurnameInitial, slipKey, slipWarnings, surnameFits } from './check';
 import { incomeCategory } from '../kplusIncome';
-import { isTopUp, kbankDateFromRef, receiverOf, senderOf } from './parse';
+import { isTopUp, receiverOf, senderOf, slipDateTime } from './parse';
 import type { SlipReading } from './readSlip';
 
 /** App-local Android plugin (SlipScanPlugin.java): new photos in the gallery. */
@@ -20,6 +20,7 @@ interface SlipScanPlugin {
 const SlipScan = registerPlugin<SlipScanPlugin>('SlipScan');
 
 export const autoScanSupported = () => Capacitor.getPlatform() === 'android';
+export const slipAccessGranted = async () => (await SlipScan.checkAccess()).granted;
 export const requestPhotoAccess = async () => (await SlipScan.requestAccess()).granted;
 
 export type ImportOutcome = 'saved' | 'inbox' | 'skipped';
@@ -47,34 +48,87 @@ export async function importSlip(reading: SlipReading, now = Date.now(), fromInb
   if (!key || (await findSlipEntry(key))) return 'skipped';
   if (!fromInbox && (await db.slipInbox.where('key').equals(key).first())) return 'skipped';
 
-  const qrDate = qr?.kind === 'bank' && qr.bank === '004' && qr.crcOk ? kbankDateFromRef(qr.ref, now) : undefined;
-  const when = qrDate ?? (parsed.datetime?.sure ? parsed.datetime.ms : undefined);
+  const read = slipDateTime(qr?.kind === 'bank' && qr.bank === '004' && qr.crcOk ? qr.ref : undefined, parsed.datetime, now);
+  const when = read?.sure ? read.ms : undefined;
+  const receiver = receiverOf(parsed);
+  const sender = senderOf(parsed);
+  const fromMake = isMakeSlip(qr, parsed);
+  const accounts = await db.accounts.toArray();
+  const make = fromMake ? makeAccount(accounts) : undefined;
 
-  // MAKE by KBank → K PLUS: money coming into K PLUS, recorded as customer income.
-  if (parsed.amount && isMakeSlip(qr, parsed)) {
+  // MAKE slips are money going out of MAKE: an expense below, unless it went to the user's own account.
+  if (parsed.amount && fromMake) {
     const at = when ?? now;
     const amount = parsed.amount.satang;
-    // Already recorded from K PLUS's "money in" notification: keep that one.
+    // It arrived in K PLUS, whose "money in" notification already recorded it as income.
     const fromNotification = await db.transactions
       .where('datetime').between(at - 3 * 60_000, at + 3 * 60_000)
       .filter((t) => t.type === 'income' && t.amount === amount && !!t.slipRef?.startsWith('kplus:'))
       .first();
-    if (fromNotification) return 'skipped';
-    const category = await incomeCategory();
-    const accounts = await db.accounts.toArray();
-    await addTransaction({
-      type: 'income', amount: parsed.amount.satang, categoryId: category.id,
-      paymentAccountId: accountForBank(accounts, '004')?.id ?? category.defaultAccountId,
-      datetime: when ?? now, note: '', slipRef: key,
-    });
-    return 'saved';
+    // Own money: the name matches, or an earlier entry for this receiver was changed to a transfer.
+    const before = receiver && make ? await lastEntryForParty('transfer', receiver.name) : undefined;
+    const target = before?.paymentAccountId === make?.id ? accounts.find((a) => a.id === before?.accountId && !a.archived) : undefined;
+    const own = !!target || isOwnMakeTransfer(sender?.name, receiver?.name);
+    if (fromNotification) {
+      // The user's own money only moved: turn that income into the transfer, unless the user edited it.
+      // Same amount in K PLUS within two minutes plus a fitting surname is proof enough when the name is misread.
+      const arrived = when !== undefined && arrivedRightAfter(at, fromNotification.datetime) && surnameFits(sender?.name, receiver?.name);
+      const to = fromNotification.paymentAccountId ?? accountForBank(accounts, '004')?.id;
+      if (!(own || arrived) || !make || !to || to === make.id || fromNotification.updatedAt !== fromNotification.createdAt) return 'skipped';
+      const { categoryId: _income, ...rest } = fromNotification;
+      await db.transactions.put({
+        ...rest, type: 'transfer', paymentAccountId: make.id, accountId: to, slipRef: key,
+        ...(receiver && { slipParty: receiver.name }), updatedAt: Date.now(),
+      });
+      return 'saved';
+    }
+    if (own) {
+      const bank = target ?? accountForBank(accounts, '004');
+      const shared = { amount, datetime: at, note: '', slipRef: key, ...(receiver && { slipParty: receiver.name }) };
+      if (make && bank && bank.id !== make.id) {
+        const typed = await db.transactions
+          .where('datetime').between(at - 15 * 60_000, at + 15 * 60_000)
+          .filter((t) => t.type === 'transfer' && t.amount === amount && !t.slipRef)
+          .first();
+        if (typed) {
+          await db.transactions.update(typed.id, { slipRef: key });
+          return 'skipped';
+        }
+        await addTransaction({ ...shared, type: 'transfer', paymentAccountId: make.id, accountId: bank.id });
+      } else {
+        // No Make account to take it from: it can only be recorded as money coming in.
+        const category = await incomeCategory();
+        await addTransaction({ ...shared, type: 'income', categoryId: category.id, paymentAccountId: bank?.id ?? category.defaultAccountId });
+      }
+      return 'saved';
+    }
+  }
+
+  // The names fit the user sending money to themselves; proven only once the money shows up on the other side.
+  const maybeOwn = surnameFits(sender?.name, receiver?.name) || isOwnMakeTransfer(sender?.name, receiver?.name);
+  // K PLUS → the user's own MAKE: MAKE's "money in" notification already recorded it as income.
+  const ownMake = fromMake ? undefined : makeAccount(accounts);
+  const kplus = accountForBank(accounts, '004');
+  if (parsed.amount && maybeOwn && when !== undefined && ownMake && kplus && kplus.id !== ownMake.id) {
+    const amount = parsed.amount.satang;
+    const income = await db.transactions
+      .where('datetime').between(when - 3 * 60_000, when + 3 * 60_000)
+      .filter((t) => t.type === 'income' && t.amount === amount && !!t.slipRef?.startsWith('make:') && t.updatedAt === t.createdAt
+        && arrivedRightAfter(when, t.datetime) && sameSurnameInitial(t.slipParty, receiver?.name))
+      .first();
+    if (income) {
+      const { categoryId: _income, ...rest } = income;
+      await db.transactions.put({
+        ...rest, type: 'transfer', paymentAccountId: kplus.id, accountId: ownMake.id, slipRef: key,
+        ...(receiver && { slipParty: receiver.name }), updatedAt: Date.now(),
+      });
+      return 'saved';
+    }
   }
 
   // Expense if the receiver was paid before; income if the sender paid us before.
-  const receiver = receiverOf(parsed);
-  const sender = senderOf(parsed);
   const lastExpense = receiver ? await lastEntryForParty('expense', receiver.name) : undefined;
-  const lastIncome = !lastExpense && sender ? await lastEntryForParty('income', sender.name) : undefined;
+  const lastIncome = !lastExpense && !fromMake && sender ? await lastEntryForParty('income', sender.name) : undefined;
   const last = lastExpense ?? lastIncome;
   const category = last?.categoryId ? await db.categories.get(last.categoryId) : undefined;
   const suspicious = slipWarnings({ qrText, qr, parsed }, now).length > 0;
@@ -98,19 +152,19 @@ export async function importSlip(reading: SlipReading, now = Date.now(), fromInb
   }
   if (parsed.amount && target && !suspicious) {
     const type = lastIncome && known ? 'income' : 'expense';
-    const party = (type === 'income' ? sender : receiver) ?? receiver ?? sender;
-    const accounts = await db.accounts.toArray();
+    const party = (type === 'income' ? sender : receiver) ?? receiver ?? (fromMake ? undefined : sender);
     const cashId = (await db.settings.get('cashAccountId'))?.value as string | undefined;
     const bank = type === 'expense' ? qr?.bank : receiver?.bank;
     const tx: NewTransaction = {
       type,
       amount: parsed.amount.satang,
       categoryId: target.id,
-      paymentAccountId: (known && last?.paymentAccountId) || target.defaultAccountId || accountForBank(accounts, bank)?.id || cashId,
+      paymentAccountId: make?.id || (known && last?.paymentAccountId) || target.defaultAccountId || accountForBank(accounts, bank)?.id || cashId,
       datetime: when ?? now,
       note: (known && last?.note) || party?.name || '',
       slipRef: key,
       ...(party && { slipParty: party.name }),
+      ...(type === 'expense' && maybeOwn && when !== undefined && { maybeOwn }),
       // A credit/wallet top-up only moves money: kept out of expense totals and stats.
       ...(type === 'expense' && (target.notExpense || isTopUp(target.name) || (known && last?.notExpense)) && { notExpense: true }),
     };
@@ -123,6 +177,8 @@ export async function importSlip(reading: SlipReading, now = Date.now(), fromInb
 }
 
 let running = false;
+/** Slips already filed while an older photo is still being retried, so they aren't read again on every scan. */
+const filed = new Set<string>();
 
 /**
  * Checks photos added since the last scan (Android, when turned on). Returns what was filed, or
@@ -145,25 +201,34 @@ export async function runSlipScan(): Promise<{ saved: number; inbox: number } | 
       if (outcome !== 'inbox') await db.slipInbox.delete(item.id);
       if (outcome === 'saved') result.saved += 1;
     }
+    let holding = false;
     for (const item of items) {
+      if (filed.has(item.path)) {
+        if (!holding) since = Math.max(since, item.added);
+        continue;
+      }
       let read = false;
       try {
         const blob = await (await fetch(Capacitor.convertFileSrc(item.path))).blob();
         const reading = await readSlipIfQr(blob);
-        read = reading !== null;
         if (reading) {
           const outcome = await importSlip(reading);
           if (outcome !== 'skipped') result[outcome] += 1;
+          read = true;
+          filed.add(item.path);
         }
       } catch {
         // An unreadable photo is skipped; the scan goes on.
       }
       // A brand-new photo may still have been half-written: only mark it checked once it's 2 minutes
-      // old (or was read fine), so the next scan retries it. Already-filed slips are skipped by key.
-      if (!read && Date.now() - item.added < 120_000) break;
+      // old (or was read fine), so the next scan retries it. Slips behind it are still read now
+      // (a saved payment QR must not hold up the slip of that payment); only the mark stays put.
+      if (!read && Date.now() - item.added < 120_000) holding = true;
+      if (holding) continue;
       since = Math.max(since, item.added);
       await setSetting('slipScanSince', since);
     }
+    if (!holding) await setSetting('slipScanSince', since);
     return result;
   } finally {
     running = false;

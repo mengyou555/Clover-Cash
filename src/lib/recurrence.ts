@@ -23,7 +23,8 @@ export function addMonthsClamped(start: number, months: number): number {
   return new Date(y, m, Math.min(s.getDate(), daysInMonth(y, m)), s.getHours(), s.getMinutes()).getTime();
 }
 
-type RuleTiming = Pick<RecurringRule, 'frequency' | 'weekdays' | 'startDate'>;
+type RuleTiming = Pick<RecurringRule, 'frequency' | 'weekdays' | 'startDate'> &
+  Partial<Pick<RecurringRule, 'lastRunDate'>>;
 
 /**
  * Every occurrence in (after, until], never before the rule's start. Occurrences keep the start's
@@ -59,5 +60,6 @@ export function occurrences(rule: RuleTiming, after: number, until: number, max 
 /** The next occurrence strictly after `now` (for "next: 7 Nov" in the list). */
 export function nextOccurrence(rule: RuleTiming, now: number): number | undefined {
   // Two years ahead covers every frequency, including yearly.
-  return occurrences(rule, now, addMonthsClamped(now, 25), 1)[0];
+  const after = Math.max(now, rule.lastRunDate ?? now);
+  return occurrences(rule, after, addMonthsClamped(after, 25), 1)[0];
 }

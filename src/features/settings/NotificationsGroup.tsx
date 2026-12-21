@@ -50,8 +50,7 @@ export function NotificationsGroup({ onToast }: { onToast: (text: string) => voi
   };
 
   return (
-    <section className="mt-6">
-      <h2 className="mb-2 px-1 text-sm font-semibold text-muted">{t('notifications')}</h2>
+    <section className="mt-5">
       <div className={`divide-y divide-surface-2 overflow-hidden rounded-2xl bg-surface ${supported ? '' : 'opacity-50'}`}>
         {/* Daily reminder switch */}
         <button

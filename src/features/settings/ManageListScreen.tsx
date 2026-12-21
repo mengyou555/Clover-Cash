@@ -7,12 +7,13 @@ import {
   arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { GripVertical, Plus, Wallet } from 'lucide-react';
+import { Eye, EyeOff, GripVertical, Plus, Wallet } from 'lucide-react';
 import { ItemAvatar } from '../../components/Icon';
 import { PageHeader } from '../../components/PageHeader';
 import { reorder } from '../../db/catalog';
 import { db } from '../../db/db';
 import { useAccountBalances } from '../../db/queries';
+import { setAccountBalanceHidden, useSettings } from '../../db/settings';
 import type { Account, Category, Transaction } from '../../db/types';
 import { pushBack } from '../../lib/backStack';
 import { AccountHistoryScreen } from './AccountHistoryScreen';
@@ -40,6 +41,7 @@ interface ManageListScreenProps {
 
 export function ManageListScreen({ kind, onBack, onToast, onEditTransaction }: ManageListScreenProps) {
   const t = useT();
+  const { hiddenBalanceAccountIds } = useSettings();
   const accountKind = isAccountKind(kind);
   const table = accountKind ? 'accounts' : 'categories';
 
@@ -130,8 +132,22 @@ export function ManageListScreen({ kind, onBack, onToast, onEditTransaction }: M
                 item={item}
                 detail={
                   'openingBalance' in item
-                    ? formatBaht(balances?.get(item.id) ?? item.openingBalance)
+                    ? kind === 'asset' && hiddenBalanceAccountIds.includes(item.id)
+                      ? t('hiddenBalance')
+                      : formatBaht(balances?.get(item.id) ?? item.openingBalance)
                     : item.defaultAccountId && t.display(accountsById.get(item.defaultAccountId)?.name)
+                }
+                balanceHidden={'openingBalance' in item && hiddenBalanceAccountIds.includes(item.id)}
+                onToggleBalance={
+                  kind === 'asset' && 'openingBalance' in item
+                    ? () => {
+                      const hidden = hiddenBalanceAccountIds.includes(item.id);
+                      setAccountBalanceHidden(item.id, !hidden).catch((error: unknown) => {
+                        console.error('Failed to update account balance visibility.', error);
+                        onToast(t('balanceVisibilityFailed'));
+                      });
+                    }
+                    : undefined
                 }
                 parentName={
                   !('openingBalance' in item) && item.parentId
@@ -162,12 +178,14 @@ export function ManageListScreen({ kind, onBack, onToast, onEditTransaction }: M
 interface SortableRowProps {
   item: Item;
   detail?: string | false;
+  balanceHidden: boolean;
+  onToggleBalance?: () => void;
   parentName?: string;
   linked: boolean;
   onEdit: () => void;
 }
 
-function SortableRow({ item, detail, parentName, linked, onEdit }: SortableRowProps) {
+function SortableRow({ item, detail, balanceHidden, onToggleBalance, parentName, linked, onEdit }: SortableRowProps) {
   const t = useT();
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } =
     useSortable({ id: item.id });
@@ -201,6 +219,18 @@ function SortableRow({ item, detail, parentName, linked, onEdit }: SortableRowPr
           </span>
         )}
       </button>
+      {onToggleBalance && (
+        <button
+          type="button"
+          onClick={onToggleBalance}
+          aria-label={t(balanceHidden ? 'showAccountBalance' : 'hideAccountBalance')}
+          aria-pressed={balanceHidden}
+          title={t(balanceHidden ? 'showAccountBalance' : 'hideAccountBalance')}
+          className="rounded-lg p-2 text-muted active:bg-surface-2"
+        >
+          {balanceHidden ? <EyeOff size={18} /> : <Eye size={18} />}
+        </button>
+      )}
     </li>
   );
 }

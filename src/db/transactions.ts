@@ -29,9 +29,32 @@ function validate(input: NewTransaction) {
     if (input.categoryId || input.direction) throw new Error('transfer has no category or direction');
     return;
   }
-  if (input.paymentAccountId && input.type !== 'income' && input.type !== 'expense') {
-    throw new Error('only income/expense can have a payment method');
+  if (input.type === 'debt_payment') {
+    if (!input.accountId || !input.paymentAccountId) throw new Error('debt_payment requires a liability and a payment account');
+    if (!Number.isInteger(input.principalAmount) || (input.principalAmount ?? -1) < 0
+      || !Number.isInteger(input.interestAmount) || (input.interestAmount ?? -1) < 0
+      || input.principalAmount! + input.interestAmount! !== input.amount) {
+      throw new Error('debt_payment principal and interest must be non-negative and sum to amount');
+    }
+    if (((input.interestAmount ?? 0) > 0) !== !!input.categoryId) throw new Error('debt_payment interest requires an expense category');
+    if (input.direction || input.notExpense || input.tipAmount) throw new Error('debt_payment cannot have direction, hidden expense, or tip fields');
+    return;
   }
+  if (input.paymentAccountId && input.type !== 'income' && input.type !== 'expense') {
+    throw new Error('only income/expense and debt_payment can have a payment method');
+  }
+}
+
+async function validateDebtPaymentAccounts(input: NewTransaction): Promise<void> {
+  if (input.type !== 'debt_payment') return;
+  const [debt, payment, category] = await Promise.all([
+    db.accounts.get(input.accountId!),
+    db.accounts.get(input.paymentAccountId!),
+    input.categoryId ? db.categories.get(input.categoryId) : undefined,
+  ]);
+  if (debt?.kind !== 'liability') throw new Error('debt_payment account must be a liability');
+  if (payment?.kind !== 'asset') throw new Error('debt_payment source must be an asset');
+  if (input.categoryId && category?.kind !== 'expense') throw new Error('debt_payment interest category must be an expense');
 }
 
 const dedupe = (lists: Transaction[][]) => [...new Map(lists.flat().map((t) => [t.id, t])).values()];
@@ -77,20 +100,34 @@ function normalize(input: NewTransaction): NewTransaction {
   return input;
 }
 
-export async function addTransaction(raw: NewTransaction): Promise<string> {
+export async function addTransactionOnce(raw: NewTransaction): Promise<{ id: string; added: boolean }> {
   const input = normalize(raw);
   validate(input);
-  const now = Date.now();
-  const id = uuid();
-  await db.transactions.add({ ...input, id, createdAt: now, updatedAt: now });
-  return id;
+  return db.transaction('rw', [db.transactions, db.accounts, db.categories], async () => {
+    await validateDebtPaymentAccounts(input);
+    // Automatic importers (K PLUS, slips, repeat scans) can reach this function more than once.
+    // A stable source reference means the exact transfer is returned instead of inserted twice.
+    if (input.slipRef) {
+      const existing = await db.transactions.where('slipRef').equals(input.slipRef).first();
+      if (existing) return { id: existing.id, added: false };
+    }
+    const now = Date.now();
+    const id = uuid();
+    await db.transactions.add({ ...input, id, createdAt: now, updatedAt: now });
+    return { id, added: true };
+  });
+}
+
+export async function addTransaction(raw: NewTransaction): Promise<string> {
+  return (await addTransactionOnce(raw)).id;
 }
 
 /** Replaces the whole entry (so removed fields, e.g. an unlinked account, really disappear). */
 export async function updateTransaction(id: string, raw: NewTransaction): Promise<void> {
   const input = normalize(raw);
   validate(input);
-  await db.transaction('rw', db.transactions, async () => {
+  await db.transaction('rw', [db.transactions, db.accounts, db.categories], async () => {
+    await validateDebtPaymentAccounts(input);
     const existing = await db.transactions.get(id);
     if (!existing) throw new Error(`transaction ${id} not found`);
     await db.transactions.put({

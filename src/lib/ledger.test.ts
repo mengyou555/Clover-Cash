@@ -21,6 +21,13 @@ describe('summarize', () => {
       ]),
     ).toEqual({ income: 160000, expense: 35000, net: 125000 });
   });
+
+  it('counts only debt-payment interest as an expense', () => {
+    expect(summarize([
+      { type: 'income', amount: 100_000 },
+      { type: 'debt_payment', amount: 30_000, interestAmount: 5_000 },
+    ])).toEqual({ income: 100_000, expense: 5_000, net: 95_000 });
+  });
 });
 
 describe('accountBalance', () => {
@@ -54,6 +61,18 @@ describe('accountBalance', () => {
   it('a transfer out of a liability (cash advance) raises the debt', () => {
     const card = { id: 'card', kind: 'liability' as const, openingBalance: 0 };
     expect(accountBalance(card, [{ type: 'transfer', amount: 2000, paymentAccountId: 'card', accountId: 'cash' }])).toBe(2000);
+  });
+
+  it('a debt payment spends the full payment but lowers debt by principal only', () => {
+    const cash = { id: 'cash', kind: 'asset' as const, openingBalance: 100_000 };
+    const loan = { id: 'loan', kind: 'liability' as const, openingBalance: 200_000 };
+    const payment = {
+      type: 'debt_payment' as const, amount: 30_000, principalAmount: 25_000, interestAmount: 5_000,
+      accountId: 'loan', paymentAccountId: 'cash',
+    };
+    expect(accountBalance(cash, [payment])).toBe(70_000);
+    expect(accountBalance(loan, [payment])).toBe(175_000);
+    expect(summarize([payment])).toEqual({ income: 0, expense: 5_000, net: -5_000 });
   });
 });
 
@@ -95,13 +114,17 @@ describe('groupByDay', () => {
 
 describe('gaugePosition', () => {
   it('maps net against the goal, with losses on the left', () => {
-    expect(gaugePosition(50000, 100000)).toEqual({ value: 0.5, scale: 100000 });
-    expect(gaugePosition(-25000, 100000).value).toBe(-0.25); // morning fuel before the first ride
+    expect(gaugePosition(50000, 100000)).toEqual({ value: 1 / 3, scale: 150000 });
+    expect(gaugePosition(-25000, 100000).value).toBe(-1 / 6); // morning fuel before the first ride
     expect(gaugePosition(0, 100000).value).toBe(0);
   });
   it('clamps at both ends', () => {
     expect(gaugePosition(250000, 100000).value).toBe(1);
     expect(gaugePosition(-250000, 100000).value).toBe(-1);
+  });
+  it('rounds 1.5 times the daily target up to the next ฿500 scale', () => {
+    expect(gaugePosition(0, 99_100).scale).toBe(150_000);
+    expect(gaugePosition(0, 152_600).scale).toBe(250_000);
   });
   it('adapts the scale when no goal is set', () => {
     expect(gaugePosition(-10000, 0).scale).toBe(50000); // ฿500 minimum

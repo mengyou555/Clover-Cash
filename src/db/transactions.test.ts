@@ -151,6 +151,33 @@ describe('transfers', () => {
   });
 });
 
+describe('debt payments', () => {
+  it('reduces cash by the total and liability by principal only', async () => {
+    const { loan, fuel } = await setup();
+    const cashId = (await db.settings.get('cashAccountId'))!.value as string;
+    await db.accounts.update(cashId, { openingBalance: 100_000 });
+    await addTransaction({
+      type: 'debt_payment', amount: 30_000, principalAmount: 25_000, interestAmount: 5_000,
+      accountId: loan.id, paymentAccountId: cashId, categoryId: fuel.id, datetime: Date.now(), note: '',
+    });
+    expect(await getAccountBalance(cashId)).toBe(70_000);
+    expect(await getAccountBalance(loan.id)).toBe(975_000);
+  });
+
+  it('rejects mismatched splits and accounts of the wrong kind', async () => {
+    const { loan, fuel } = await setup();
+    const cashId = (await db.settings.get('cashAccountId'))!.value as string;
+    const base = {
+      type: 'debt_payment' as const, amount: 30_000, principalAmount: 25_000, interestAmount: 5_000,
+      accountId: loan.id, paymentAccountId: cashId, categoryId: fuel.id, datetime: Date.now(), note: '',
+    };
+    await expect(addTransaction({ ...base, principalAmount: 20_000 })).rejects.toThrow();
+    await expect(addTransaction({ ...base, accountId: cashId })).rejects.toThrow();
+    await expect(addTransaction({ ...base, paymentAccountId: loan.id })).rejects.toThrow();
+    await expect(addTransaction({ ...base, categoryId: undefined })).rejects.toThrow();
+  });
+});
+
 describe('self-linked entries', () => {
   it('drop a link to the account that paid, so the money is not put straight back', async () => {
     const { db } = await import('./db');

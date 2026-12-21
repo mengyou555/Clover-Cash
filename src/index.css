@@ -15,6 +15,13 @@
   --expense: #f0533f;
   --asset: #1c7ed6;
   --liability: #e8590c;
+  /* Goal status. Only "behind" is a new colour; the rest follow the active theme set. */
+  --goal-achieved: var(--income);
+  --goal-on-track: var(--asset);
+  --goal-behind: #7d560a;
+  /* Saturday in the ledger and its calendar; Sunday uses the expense colour. */
+  --saturday: #1f62c4;
+  --goal-negative: var(--expense);
   /* Desktop-only: the page around the phone frame, and the frame's bezel. */
   --page: #dfe3e8;
   --frame: #1c1f24;
@@ -40,6 +47,8 @@
   --expense: #f2a097;
   --asset: #9fc4e6;
   --liability: #e3c07f;
+  --goal-behind: #f0cd6e;
+  --saturday: #7fb0ff;
   --page: #050505;
   --frame: #2e2e2e;
   color-scheme: dark;
@@ -58,6 +67,11 @@
   --color-expense: var(--expense);
   --color-asset: var(--asset);
   --color-liability: var(--liability);
+  --color-goal-achieved: var(--goal-achieved);
+  --color-goal-on-track: var(--goal-on-track);
+  --color-goal-behind: var(--goal-behind);
+  --color-saturday: var(--saturday);
+  --color-goal-negative: var(--goal-negative);
   --font-sans: 'Noto Sans Thai', system-ui, sans-serif;
 }
 

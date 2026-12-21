@@ -11,6 +11,8 @@ interface NumpadProps {
   saveLabel?: string;
   /** Turn off physical-keyboard handling, e.g. while a sheet is open. */
   keyboardEnabled?: boolean;
+  /** Hides the keys and leaves only Save. A physical keyboard still types. */
+  collapsed?: boolean;
 }
 
 const tap = () => navigator.vibrate?.(8);
@@ -21,7 +23,7 @@ function isTextTarget(el: EventTarget | null): boolean {
   return el.isContentEditable || el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT';
 }
 
-export function Numpad({ value, onChange, onSave, canSave, saveLabel, keyboardEnabled = true }: NumpadProps) {
+export function Numpad({ value, onChange, onSave, canSave, saveLabel, keyboardEnabled = true, collapsed = false }: NumpadProps) {
   const t = useT();
   // Keep the latest props in a ref so the window listener is attached once.
   const latest = useRef({ value, onChange, onSave, canSave });
@@ -61,6 +63,22 @@ export function Numpad({ value, onChange, onSave, canSave, saveLabel, keyboardEn
     </button>
   );
 
+  const saveButton = (layout: string) => (
+    <button
+      type="button"
+      disabled={!canSave}
+      onClick={() => {
+        tap();
+        onSave();
+      }}
+      className={`rounded-2xl bg-accent text-xl font-bold text-on-accent transition active:scale-95 disabled:opacity-30 ${layout}`}
+    >
+      {saveLabel ?? t('save')}
+    </button>
+  );
+
+  if (collapsed) return <div className="px-4 py-2 select-none">{saveButton('w-full py-3')}</div>;
+
   return (
     <div className="grid h-full grid-cols-4 grid-rows-4 gap-2 p-2 select-none">
       {key('7')}{key('8')}{key('9')}
@@ -68,17 +86,7 @@ export function Numpad({ value, onChange, onSave, canSave, saveLabel, keyboardEn
       {key('4')}{key('5')}{key('6')}
       {key('clear', 'C', 'text-muted')}
       {key('1')}{key('2')}{key('3')}
-      <button
-        type="button"
-        disabled={!canSave}
-        onClick={() => {
-          tap();
-          onSave();
-        }}
-        className="row-span-2 rounded-2xl bg-accent text-xl font-bold text-on-accent transition active:scale-95 disabled:opacity-30"
-      >
-        {saveLabel ?? t('save')}
-      </button>
+      {saveButton('row-span-2')}
       {key('0')}{key('00')}{key('.')}
     </div>
   );

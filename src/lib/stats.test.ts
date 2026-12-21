@@ -26,6 +26,14 @@ describe('breakdown', () => {
     ]);
   });
 
+  it('puts debt-payment interest, not principal, in the expense breakdown', () => {
+    const result = breakdown([
+      { type: 'debt_payment', categoryId: 'interest', amount: 30_000, interestAmount: 5_000 },
+    ]);
+    expect(result.total).toBe(5_000);
+    expect(result.rows).toEqual([{ categoryId: 'interest', amount: 5_000, pct: 100 }]);
+  });
+
   it('percentages always total exactly 100', () => {
     const { rows } = breakdown([
       { categoryId: 'a', amount: 1 },
@@ -70,6 +78,12 @@ describe('periods', () => {
     expect(periodRange('day', oct7)).toEqual({ from: new Date(2026, 9, 7).getTime(), to: new Date(2026, 9, 8).getTime() });
     expect(periodRange('month', oct7).from).toBe(new Date(2026, 9, 1).getTime());
     expect(periodRange('year', oct7)).toEqual({ from: new Date(2026, 0, 1).getTime(), to: new Date(2027, 0, 1).getTime() });
+  });
+  it('covers Monday to Sunday for a week', () => {
+    const week = { from: new Date(2026, 11, 21).getTime(), to: new Date(2026, 11, 28).getTime() };
+    expect(periodRange('week', new Date(2026, 11, 21).getTime())).toEqual(week);
+    expect(periodRange('week', new Date(2026, 11, 27, 23, 59).getTime())).toEqual(week);
+    expect(shiftAnchor('week', new Date(2026, 0, 1).getTime(), -1)).toBe(new Date(2025, 11, 22).getTime());
   });
   it('shifts across boundaries', () => {
     expect(shiftAnchor('day', new Date(2026, 0, 1).getTime(), -1)).toBe(new Date(2025, 11, 31).getTime());

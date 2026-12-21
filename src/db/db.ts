@@ -5,7 +5,7 @@ import {
   ADJUSTMENT_CATEGORY_ID, BANK_NAME, buildAdjustmentCategory, buildBankAccount, buildCashAccount, buildSeed, CASH_NAME,
   V5_INCOME,
 } from './seed';
-import type { Account, Category, RecurringRule, SettingRow, SlipInboxItem, Tag, Transaction, TrashItem } from './types';
+import { monthlyGoalId, type Account, type Category, type MonthlyGoal, type RecurringRule, type SettingRow, type SlipInboxItem, type Tag, type TimedGoal, type Transaction, type TrashItem } from './types';
 
 const [blue, orange, aqua, yellow, magenta, green, violet, red] = CATEGORY_PALETTE;
 const V1_SEED_RECOLOR: Record<Category['kind'], Record<string, string>> = {
@@ -23,6 +23,8 @@ export class Me2DB extends Dexie {
   transactions!: EntityTable<Transaction, 'id'>;
   recurring!: EntityTable<RecurringRule, 'id'>;
   settings!: EntityTable<SettingRow, 'key'>;
+  monthlyGoals!: EntityTable<MonthlyGoal, 'id'>;
+  timedGoals!: EntityTable<TimedGoal, 'id'>;
   slipInbox!: EntityTable<SlipInboxItem, 'id'>;
   trash!: EntityTable<TrashItem, 'id'>;
 
@@ -126,6 +128,25 @@ export class Me2DB extends Dexie {
     this.version(10).stores({
       tags: 'id, &name, order',
       transactions: 'id, datetime, [type+datetime], categoryId, accountId, paymentAccountId, recurringId, slipRef, *tagIds',
+    });
+
+    // v11: monthly goals are stored per calendar month so edits don't rewrite past targets.
+    this.version(11)
+      .stores({ monthlyGoals: 'id, year, month' })
+      .upgrade(async (tx) => {
+        const legacyGoal = await tx.table('settings').get('monthlyGoal') as { value?: unknown } | undefined;
+        if (typeof legacyGoal?.value === 'number' && Number.isInteger(legacyGoal.value) && legacyGoal.value > 0) {
+          const now = new Date();
+          const year = now.getFullYear();
+          const month = now.getMonth() + 1;
+          await tx.table('monthlyGoals').put({ id: monthlyGoalId(year, month), year, month, targetAmount: legacyGoal.value });
+        }
+        await tx.table('settings').delete('monthlyGoal');
+      });
+
+    // v12: weekly and custom date-range profit goals.
+    this.version(12).stores({
+      timedGoals: 'id, kind, startDate, endDate',
     });
 
     this.on('populate', (tx) => {

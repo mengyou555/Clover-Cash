@@ -17,6 +17,14 @@ async function seedSome() {
   await addTransaction({ type: 'expense', amount: 12000, categoryId: fuel.id, paymentAccountId: cashId, datetime: Date.now(), note: 'ปั๊ม' });
   await createRule({ type: 'expense', amount: 300000, categoryId: fuel.id, note: '' }, Date.now(), { frequency: 'monthly', weekdays: [] });
   await db.settings.put({ key: 'language', value: 'en' });
+  await db.settings.put({ key: 'hiddenBalanceAccountIds', value: [cashId] });
+  const date = new Date();
+  await db.monthlyGoals.put({
+    id: `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`,
+    year: date.getFullYear(),
+    month: date.getMonth() + 1,
+    targetAmount: 2_500_000,
+  });
   return { cashId };
 }
 
@@ -43,7 +51,9 @@ describe('backup & restore', () => {
     expect(await db.transactions.count()).toBe(1);
     expect((await db.transactions.toArray())[0].note).toBe('ปั๊ม');
     expect(await db.recurring.count()).toBe(1);
+    expect(await db.monthlyGoals.toArray()).toMatchObject([{ targetAmount: 2_500_000 }]);
     expect((await db.settings.get('language'))?.value).toBe('en');
+    expect((await db.settings.get('hiddenBalanceAccountIds'))?.value).toEqual([cashId]);
     expect(await getAccountBalance(cashId)).toBe(50000 - 12000);
   });
 
@@ -76,6 +86,20 @@ describe('backup & restore', () => {
     expect(parseBackup(JSON.stringify(raw)).data.tags).toEqual([]);
   });
 
+  it('converts an older single monthly goal into the current month on restore', async () => {
+    const raw = JSON.parse(serializeBackup(await createBackup())) as { schema: number; data: { monthlyGoals?: unknown; settings: { key: string; value: unknown }[] } };
+    raw.schema = 10;
+    delete raw.data.monthlyGoals;
+    raw.data.settings = [
+      ...raw.data.settings.filter((setting) => setting.key !== 'monthlyGoal'),
+      { key: 'monthlyGoal', value: 1_750_000 },
+    ];
+    await restoreBackup(parseBackup(JSON.stringify(raw)));
+    const now = new Date();
+    expect(await db.monthlyGoals.get(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`))
+      .toMatchObject({ targetAmount: 1_750_000 });
+  });
+
   it('replaces rather than merges', async () => {
     await seedSome();
     const text = serializeBackup(await createBackup());
@@ -92,6 +116,11 @@ describe('backup & restore', () => {
     expect(errorCode(() => parseBackup(good.replace(/"schema":\d+/, '"schema":999')))).toBe('newer');
     const broken = JSON.parse(good);
     broken.data.transactions = [{ id: 'x', type: 'expense', amount: 1.5, datetime: 0 }];
+    expect(errorCode(() => parseBackup(JSON.stringify(broken)))).toBe('invalid');
+    broken.data.transactions = [{
+      id: 'debt', type: 'debt_payment', amount: 100, principalAmount: 80, interestAmount: 30,
+      datetime: 0, accountId: 'loan', paymentAccountId: 'cash',
+    }];
     expect(errorCode(() => parseBackup(JSON.stringify(broken)))).toBe('invalid');
   });
 

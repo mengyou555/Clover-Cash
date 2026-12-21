@@ -1,47 +1,57 @@
 import { useEffect, useRef } from 'react';
-import { Banknote, CreditCard, PiggyBank, TrendingDown, TrendingUp, type LucideIcon, ScanText, ChevronRight } from 'lucide-react';
+import { Banknote, CreditCard, PiggyBank, type LucideIcon, ScanText, ChevronRight, Settings } from 'lucide-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../../db/db';
-import { BipolarGauge } from '../../components/BipolarGauge';
-import { useBalanceSummary, useDayStart, useDaySummary, useLookups, useMonthTransactions, useRecentTransactions } from '../../db/queries';
+import { useDashboardCalculation, useDayStart, useLookups, useRecentTransactions } from '../../db/queries';
 import { useSettings } from '../../db/settings';
+import { useLimits } from '../../db/limits';
+import { useTimedGoal } from '../../db/timedGoals';
 import type { AccountKind, Satang, Transaction } from '../../db/types';
 import { useT } from '../../i18n';
-import { formatLongDate, startOfMonth } from '../../lib/datetime';
+import { formatLongDate } from '../../lib/datetime';
 import { useProfileName } from '../../lib/deviceName';
-import { FIT_HERO, FIT_SMALL, fitText } from '../../lib/fit';
-import { gaugePosition, goalProgress, summarize } from '../../lib/ledger';
+import { FIT_SMALL, fitText } from '../../lib/fit';
+import { LimitAlert } from '../../components/LimitRow';
+import { goalsFromDashboard } from '../../lib/goals';
 import { formatBaht } from '../../lib/money';
-import { useAnimatedNumber } from '../../lib/useAnimatedNumber';
-import { MonthlyGoalCard } from './MonthlyGoalCard';
+import { GoalCard } from './GoalCard';
 import { RECENT_PEEK, RecentSheet } from './RecentSheet';
+import { TodayCard } from './TodayCard';
 
 interface HomeScreenProps {
   /** Opens the entry screen, optionally pre-filled with a typed digit. */
   onQuickAdd: (initialAmount?: string) => void;
   onSeeAll: () => void;
+  /** Opens this month's entries of one category. */
+  onOpenLimit: (categoryId: string) => void;
+  /** Checks for new slips and bank notifications now; missing where the phone can't do that. */
+  onRefresh?: () => Promise<void>;
   /** Opens a recent transaction in the editor. */
   onEditTransaction: (tx: Transaction) => void;
   /** Opens the breakdown of every asset or liability. */
   onOpenBalances: (kind: AccountKind) => void;
   /** Opens the oldest slip waiting in the auto-import inbox. */
   onOpenSlipInbox: () => void;
+  onOpenSettings: () => void;
   /** False while the entry screen is open on top. */
   keyboardEnabled: boolean;
 }
 
-export function HomeScreen({ onQuickAdd, onSeeAll, onEditTransaction, onOpenBalances, onOpenSlipInbox, keyboardEnabled }: HomeScreenProps) {
+export function HomeScreen({ onQuickAdd, onSeeAll, onEditTransaction, onOpenBalances, onOpenSlipInbox, onOpenSettings, onRefresh, onOpenLimit, keyboardEnabled }: HomeScreenProps) {
   const inboxCount = useLiveQuery(() => db.slipInbox.count(), []) ?? 0;
   const t = useT();
-  const { dailyGoal, monthlyGoal } = useSettings();
+  const { dailyGoal, cashAccountId, hiddenBalanceAccountIds } = useSettings();
   const profileName = useProfileName();
   const dayStart = useDayStart();
-  const summary = useDaySummary(dayStart) ?? { income: 0, expense: 0, net: 0 };
+  const calculation = useDashboardCalculation(dayStart);
+  const summary = calculation?.today ?? { income: 0, expense: 0, net: 0 };
   const recent = useRecentTransactions(30);
-  const balances = useBalanceSummary();
+  const balances = calculation?.balances;
   const lookups = useLookups();
-  const monthTxs = useMonthTransactions(startOfMonth(dayStart));
-  const monthNet = summarize(monthTxs ?? []).net;
+  const monthlyGoal = calculation?.monthlyGoal ?? 0;
+  const timedGoal = useTimedGoal('custom', dayStart);
+  // Only the limits that need attention; all of them are in Settings.
+  const limits = useLimits(dayStart)?.filter((s) => s.level !== 'ok');
 
   // PC shortcut: typing a digit (or "+") on Home jumps straight into a new entry.
   const quickAdd = useRef(onQuickAdd);
@@ -59,28 +69,19 @@ export function HomeScreen({ onQuickAdd, onSeeAll, onEditTransaction, onOpenBala
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [keyboardEnabled]);
 
-  const progress = goalProgress(summary.net, dailyGoal);
-  const reached = dailyGoal > 0 && progress >= 1;
-  const loss = summary.net < 0;
-  const gauge = gaugePosition(summary.net, dailyGoal);
-  // Animate in thousandths so the gauge glides instead of jumping.
-  const shownGauge = useAnimatedNumber(Math.round(gauge.value * 1000)) / 1000;
-  const shownNet = useAnimatedNumber(summary.net);
-  const netText = formatBaht(shownNet, { signed: true });
-  // Size from the final value so the font doesn't jump while counting.
-  const netSize = fitText(formatBaht(summary.net, { signed: true }), FIT_HERO, 'text-2xl');
-
-  const status = loss
-    ? { text: t('toBreakEven', { amount: formatBaht(-summary.net) }), color: 'text-expense' }
-    : reached
-      ? { text: t('goalReached', { amount: formatBaht(dailyGoal) }), color: 'text-income' }
-      : dailyGoal > 0
-        ? { text: t('toGoal', { amount: formatBaht(dailyGoal - summary.net) }), color: 'text-muted' }
-        : undefined;
+  const hiddenIds = calculation?.todayHiddenCategoryIds ?? [];
+  const hiddenCategory = hiddenIds.length === 1 ? lookups.categories.get(hiddenIds[0]) : undefined;
+  const activeDailyTarget = monthlyGoal > 0 ? calculation?.dynamicDailyTarget ?? 0 : dailyGoal;
+  const reached = activeDailyTarget > 0 && summary.net >= activeDailyTarget;
+  const goals = calculation
+    ? goalsFromDashboard(calculation, dailyGoal, timedGoal, {
+        daily: t('today'), weekly: t('goalWeek'), monthly: t('thisMonth'), deadline: t('goalDeadline'),
+      })
+    : [];
 
   /** One cell of the balance strip; tap for the item-by-item breakdown. */
-  const balanceCell = (label: string, amount: Satang | undefined, I: LucideIcon, color: string, kind: AccountKind) => {
-    const text = amount === undefined ? '—' : formatBaht(amount);
+  const balanceCell = (label: string, amount: Satang | undefined, I: LucideIcon, color: string, kind: AccountKind, hidden = false) => {
+    const text = amount === undefined ? '—' : hidden ? t('hiddenBalance') : formatBaht(amount);
     return (
       <button
         type="button"
@@ -100,7 +101,7 @@ export function HomeScreen({ onQuickAdd, onSeeAll, onEditTransaction, onOpenBala
 
   return (
     <div className="relative mx-auto h-full max-w-md overflow-hidden">
-      <div className="h-full overflow-y-auto px-4 pt-[max(1rem,env(safe-area-inset-top))]" style={{ paddingBottom: RECENT_PEEK + 16 }}>
+      <div className="h-full overflow-y-auto px-4 pt-[max(1rem,env(safe-area-inset-top))]" style={{ paddingBottom: RECENT_PEEK + 8 }}>
         {/* Header: greeting + balances at a glance */}
         <header>
           <div className="flex items-center gap-3">
@@ -109,6 +110,9 @@ export function HomeScreen({ onQuickAdd, onSeeAll, onEditTransaction, onOpenBala
               <p className="text-sm text-muted">{formatLongDate(Date.now(), t.locale)}</p>
             </div>
             <img src="icon.svg" alt="" className="h-11 w-11 shrink-0 rounded-full" />
+            <button type="button" onClick={onOpenSettings} aria-label={t('navSettings')} className="-ml-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-surface text-muted active:bg-surface-2">
+              <Settings size={22} />
+            </button>
           </div>
           {inboxCount > 0 && (
             <button
@@ -122,62 +126,31 @@ export function HomeScreen({ onQuickAdd, onSeeAll, onEditTransaction, onOpenBala
             </button>
           )}
           <div className="mt-3 grid grid-cols-3 gap-2" aria-label={t('balances')}>
-            {balanceCell(t('cashShort'), balances?.cash, Banknote, 'text-income', 'asset')}
+            {balanceCell(t('cashShort'), balances?.cash, Banknote, 'text-income', 'asset', hiddenBalanceAccountIds.includes(cashAccountId))}
             {balanceCell(t('assets'), balances?.assets ?? 0, PiggyBank, 'text-asset', 'asset')}
             {balanceCell(t('liabilities'), balances?.liabilities ?? 0, CreditCard, 'text-liability', 'liability')}
           </div>
         </header>
 
-        {/* Hero: today's net on the bipolar gauge (tap to set the goal) + this month at a glance */}
-        <section className="mt-4 rounded-3xl bg-surface px-4 pt-5 pb-4">
-          {/* Re-keyed when the goal is reached, so the gauge "pops" once as a reward. Goals are set in Settings. */}
-          <div
-            key={reached ? 'reached' : 'not-yet'}
-            className="block w-full rounded-2xl"
-            style={reached ? { animation: 'pop 600ms cubic-bezier(.3,1.6,.5,1)' } : undefined}
-          >
-            <BipolarGauge
-              value={shownGauge}
-              leftLabel={formatBaht(-gauge.scale)}
-              rightLabel={dailyGoal > 0 ? t('goalLabel', { amount: formatBaht(dailyGoal) }) : formatBaht(gauge.scale)}
-              ariaLabel={`${t('netToday')} ${formatBaht(summary.net, { signed: true })}`}
-            >
-              <span className="text-sm font-semibold text-muted">{t('netToday')}</span>
-              <span className={`font-bold tracking-tight whitespace-nowrap tabular-nums ${netSize} ${loss ? 'text-expense' : 'text-text'}`}>
-                {netText}
-              </span>
-              {dailyGoal > 0 && !loss && (
-                <span className="text-sm font-bold text-income tabular-nums">{Math.round(progress * 100)}%</span>
-              )}
-            </BipolarGauge>
+        <div className="mt-2 space-y-2">
+          {/* Re-keyed when the goal is reached, so the card "pops" once as a reward. Goals are set in Settings. */}
+          <div key={reached ? 'reached' : 'not-yet'} style={reached ? { animation: 'pop 600ms cubic-bezier(.3,1.6,.5,1)' } : undefined}>
+            <TodayCard summary={summary} target={activeDailyTarget} scale={calculation?.gaugeMax} hiddenLabel={hiddenCategory && t.display(hiddenCategory.name)} />
           </div>
-
-          {status && (
-            <p className={`mt-2 flex min-h-6 items-center justify-center gap-1.5 text-center font-semibold ${status.color}`}>{status.text}</p>
+          <GoalCard goals={goals} />
+          {!!limits?.length && (
+            <section aria-label={t('limits')} className="divide-y divide-surface-2 rounded-3xl bg-surface px-4 py-1">
+              {limits.map((s) => <LimitAlert key={s.category.id} status={s} onClick={() => onOpenLimit(s.category.id)} />)}
+            </section>
           )}
-
-          {/* Today's income / expense, compact on the lighter inner surface */}
-          <div className="mt-3 grid grid-cols-2 gap-2">
-            <div className="flex min-w-0 items-center gap-2 rounded-xl bg-surface-2 px-3 py-2">
-              <TrendingUp size={16} className="shrink-0 text-income" />
-              <span className="text-sm text-muted">{t('income')}</span>
-              <span className="ml-auto truncate font-bold text-income tabular-nums">{formatBaht(summary.income)}</span>
-            </div>
-            <div className="flex min-w-0 items-center gap-2 rounded-xl bg-surface-2 px-3 py-2">
-              <TrendingDown size={16} className="shrink-0 text-expense" />
-              <span className="text-sm text-muted">{t('expense')}</span>
-              <span className="ml-auto truncate font-bold text-expense tabular-nums">{formatBaht(summary.expense)}</span>
-            </div>
-          </div>
-
-          <MonthlyGoalCard net={monthNet} goal={monthlyGoal} />
-        </section>
+        </div>
       </div>
 
       <RecentSheet
         txs={recent}
         {...lookups}
         onSeeAll={onSeeAll}
+        onRefresh={onRefresh}
         onEdit={onEditTransaction}
         onQuickAdd={() => onQuickAdd()}
       />

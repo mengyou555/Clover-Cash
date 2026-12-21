@@ -25,6 +25,7 @@ npm run android:open   # opens Android Studio
 ```
 
 - **Test APK:** in `android/`, run `.\gradlew.bat assembleDebug`. The output is `android/app/build/outputs/apk/debug/app-debug.apk`.
+- Android keeps a foreground service with an ongoing status notification while active recurring rules exist. It holds a wake lock and checks every 30 seconds using a hidden WebView with the app's local database; a WorkManager catch-up runs every 15 minutes as a fallback. This can noticeably increase battery use, Android may still delay work, and force-stopping the app suspends both until the next launch. Background-created entries appear in the ledger when the app is opened again.
 - **Play Store:** in Android Studio, use *Build → Generate Signed App Bundle* (.aab) and create an upload keystore.
   Back up the keystore safely; without it you can never publish updates.
 - Set `appId` in `capacitor.config.ts` **before the first Play Store release**. It can never change after that.

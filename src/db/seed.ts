@@ -6,7 +6,6 @@ export const DEFAULT_SETTINGS: Settings = {
   userName: '',
   namePrompted: false,
   dailyGoal: 0,
-  monthlyGoal: 0,
   theme: 'dark',
   accent: '#22d37f',
   palette: 'classic',
@@ -25,7 +24,14 @@ export const DEFAULT_SETTINGS: Settings = {
   lastAutoBackup: 0,
   kplusNotif: false,
   kplusUnknown: [],
+  makeNotif: false,
+  makeNotifSince: 0,
+  makeUnknown: [],
+  scbNotif: false,
+  scbNotifSince: 0,
+  scbUnknown: [],
   backupRemindedAt: 0,
+  hiddenBalanceAccountIds: [],
 };
 
 export const CASH_NAME = 'เงินสด';

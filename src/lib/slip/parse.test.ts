@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { banksInLine } from './banks';
-import { counterparty, parseSlipText, type OcrLine } from './parse';
+import { counterparty, parseSlipText, slipDateTime, type OcrLine } from './parse';
 
 const L = (text: string, height = 30, conf = 93): OcrLine => ({ text, height, conf });
 const NOW = new Date(2026, 9, 10, 12, 0).getTime(); // 10 Oct 2026, noon
@@ -145,3 +145,20 @@ describe('non-bank slips', () => {
   });
 });
 
+describe('MAKE by KBank slips (OCR output of real slips)', () => {
+  const now = new Date(2026, 11, 22, 5, 0).getTime();
+  const read = (lines: string[]) => parseSlipText(lines.map((text) => ({ text, conf: 80, height: 30 })), now);
+
+  it('reads a shop payment', () => {
+    const p = read(['ชําระเงินสําเร็จ               maQaKe', '20 ธ.ค. 2569 06:23      by KBank', 'ng ร', '   0 5790-%', 'ง,', 'รักษ์ไต เมดิคอล', 'XXX=-X-XXXXXX3150-X', '200.00 vn', 'ค่าธรรมเนียม', '0.00 บาท', 'เลขที่รายการ: 046354509eu6h1qiBu8E', 'รหัสร้านคํา: KB000001792427']);
+    expect(p).toMatchObject({ makeApp: true, amount: { satang: 20000 } });
+    expect(counterparty(p, 'expense')?.name).toBe('รักษ์ไต เมดิคอล');
+    expect(slipDateTime('0463545o9eu6h1qiBu8E', p.datetime, now)).toEqual({ ms: new Date(2026, 11, 20, 6, 23).getTime(), sure: true });
+  });
+  it('joins a receiver name on two lines, and survives an unreadable date', () => {
+    const p = read(['ชําระเงินสําเร็จ               maQaKe', 'by KBank', '215.0. 2569 20:14', 'ng ร', '  POXSEXDT90-X', 'CREDIT', 'REPAYMENT', 'XXX=X-XXXXXX7908-X', '4,306.83 vn', 'ค่าธรรมเนียม   ฟู', '0.00 บาท    สแกนเพื่อตรวจสอบ', 'เลขที่รายการ: 04635550912ไ1ส88๑อนุไทา', 'รหัสอ้างอิง 1: SPL7MP746WLE', 'รหัสอ้างอิง 2: 062693']);
+    expect(p.amount?.satang).toBe(430683);
+    expect(counterparty(p, 'expense')?.name).toBe('CREDIT REPAYMENT');
+    expect(slipDateTime('0463555o9f2ld88eoyim', p.datetime, now)?.ms).toBe(new Date(2026, 11, 21, 20, 14).getTime());
+  });
+});

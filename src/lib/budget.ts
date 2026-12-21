@@ -4,14 +4,15 @@ import { occurrences } from './recurrence';
 
 /**
  * Recurring expenses still to come this month (after `now`, before the month ends): money that is
- * already spoken for. Only active rules that record a counted expense.
+ * already spoken for. Only active rules that record a counted expense or debt interest.
  */
 export function pendingRecurring(rules: RecurringRule[], now: number): Satang {
   const end = startOfMonth(now, 1) - 1;
   let sum = 0;
   for (const r of rules) {
-    if (!r.active || r.template.type !== 'expense') continue;
-    sum += occurrences(r, Math.max(now, r.lastRunDate), end).length * r.template.amount;
+    if (!r.active || (r.template.type !== 'expense' && r.template.type !== 'debt_payment')) continue;
+    const expense = r.template.type === 'debt_payment' ? r.template.interestAmount ?? 0 : r.template.amount;
+    sum += occurrences(r, Math.max(now, r.lastRunDate), end).length * expense;
   }
   return sum;
 }

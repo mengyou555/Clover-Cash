@@ -35,3 +35,15 @@ export function useApplyTheme() {
 export function setSetting<K extends SettingKey>(key: K, value: Settings[K]) {
   return db.settings.put({ key, value });
 }
+
+export function setAccountBalanceHidden(accountId: string, hidden: boolean) {
+  return db.transaction('rw', db.settings, async () => {
+    const storedIds = (await db.settings.get('hiddenBalanceAccountIds'))?.value;
+    const hiddenIds = new Set<string>(
+      Array.isArray(storedIds) ? storedIds.filter((id): id is string => typeof id === 'string') : [],
+    );
+    if (hidden) hiddenIds.add(accountId);
+    else hiddenIds.delete(accountId);
+    return db.settings.put({ key: 'hiddenBalanceAccountIds', value: [...hiddenIds] });
+  });
+}

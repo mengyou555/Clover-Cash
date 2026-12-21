@@ -13,7 +13,7 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 
 import org.json.JSONArray;
 
-/** Gives the app the K PLUS notifications queued by KPlusNotificationListener. */
+/** Gives the app the K PLUS, MAKE and SCB notifications queued by KPlusNotificationListener. */
 @CapacitorPlugin(name = "NotificationReader")
 public class NotificationReaderPlugin extends Plugin {
 
@@ -40,6 +40,27 @@ public class NotificationReaderPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void getSpeak(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("on", MoneyInVoice.isOn(getContext()));
+        call.resolve(ret);
+    }
+
+    /** Turning it on speaks an example; "on" stays false when the phone has no Thai voice. */
+    @PluginMethod
+    public void setSpeak(PluginCall call) {
+        if (!Boolean.TRUE.equals(call.getBoolean("on"))) {
+            MoneyInVoice.setOn(getContext(), false);
+            getSpeak(call);
+            return;
+        }
+        MoneyInVoice.speak(getContext(), MoneyIn.phrase(8500), 0, ok -> {
+            MoneyInVoice.setOn(getContext(), ok);
+            getSpeak(call);
+        });
+    }
+
+    @PluginMethod
     public void take(PluginCall call) {
         try {
             JSONArray queue = KPlusNotificationListener.take(getContext());
@@ -48,6 +69,21 @@ public class NotificationReaderPlugin extends Plugin {
             call.resolve(ret);
         } catch (Exception e) {
             call.reject("reading notifications failed", e);
+        }
+    }
+
+    @PluginMethod
+    public void acknowledge(PluginCall call) {
+        try {
+            JSArray ids = call.getArray("ids");
+            if (ids == null) {
+                call.reject("notification ids are required");
+                return;
+            }
+            KPlusNotificationListener.acknowledge(getContext(), ids);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("acknowledging notifications failed", e);
         }
     }
 }

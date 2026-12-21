@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { CalendarDays, ChartPie, Check, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { DateTimePickerSheet } from '../../components/DateTimePickerSheet';
 import { PieChart, type PieDatum } from '../../components/PieChart';
@@ -13,11 +13,14 @@ import { FIT_CENTER, fitText } from '../../lib/fit';
 import { formatBaht } from '../../lib/money';
 import { STATS_CHART_PALETTE, STATS_OTHER } from '../../lib/palette';
 import { categoryLabel } from '../../lib/categories';
+import { CompareView } from './CompareView';
 import { TrendView } from './TrendView';
 import { breakdown, donutSegments, FOLDED_ID, formatPct, periodRange, shiftAnchor, type Period } from '../../lib/stats';
 
-type Kind = 'income' | 'expense' | 'trend';
-/** The three calendar periods, or a custom "from a chosen day until today". */
+type Kind = 'income' | 'expense' | 'trend' | 'compare';
+/** The comparison a category was opened from, so Back from History shows it again. */
+let comparedMonth: number | undefined;
+/** The calendar periods, or a custom "from a chosen day until today". */
 type ViewPeriod = Period | 'custom';
 
 interface StatsScreenProps {
@@ -41,15 +44,21 @@ export function StatsScreen({ onDrill }: StatsScreenProps) {
     { value: 'income' as const, label: t('income'), activeClass: 'text-income' },
     { value: 'expense' as const, label: t('expense'), activeClass: 'text-expense' },
     { value: 'trend' as const, label: t('trend') },
+    { value: 'compare' as const, label: t('compare') },
   ];
   const PERIOD_OPTIONS: { value: ViewPeriod; label: string }[] = [
     { value: 'day', label: t('periodDay') },
+    { value: 'week', label: t('periodWeek') },
     { value: 'month', label: t('periodMonth') },
     { value: 'year', label: t('periodYear') },
     { value: 'custom', label: t('periodCustom') },
   ];
   const today = useDayStart();
-  const [kind, setKind] = useState<Kind>('expense');
+  const [kind, setKind] = useState<Kind>(comparedMonth === undefined ? 'expense' : 'compare');
+  const [compareMonth, setCompareMonth] = useState(comparedMonth ?? today);
+  useEffect(() => {
+    comparedMonth = undefined;
+  }, []);
   const [period, setPeriod] = useState<ViewPeriod>('month');
   const [anchor, setAnchor] = useState(today);
   /** Custom range: from this day up to and including today. */
@@ -63,7 +72,7 @@ export function StatsScreen({ onDrill }: StatsScreenProps) {
   const { from, to } = custom ? { from: customFrom, to: shiftAnchor('day', today, 1) } : periodRange(period, anchor);
   const atLatest = custom || from >= periodRange(period, today).from;
   const rangeLabel = custom ? customRangeLabel(t, customFrom) : periodLabel(t, period, anchor);
-  const txs = useRangeTransactions(kind === 'trend' ? 'expense' : kind, from, to);
+  const txs = useRangeTransactions(kind === 'income' ? 'income' : 'expense', from, to);
   const { categories } = useLookups();
 
   const tipCategoryId = kind === 'income'
@@ -118,7 +127,7 @@ export function StatsScreen({ onDrill }: StatsScreenProps) {
       {/* Title + period menu (top right) */}
       <div className="relative flex items-center justify-between">
         <h1 className="text-xl font-bold">{t('navStats')}</h1>
-        {kind !== 'trend' && <button
+        {(kind === 'income' || kind === 'expense') && <button
           type="button"
           onClick={() => setMenuOpen((o) => !o)}
           aria-haspopup="menu"
@@ -164,7 +173,17 @@ export function StatsScreen({ onDrill }: StatsScreenProps) {
         <Segmented label={t('type')} size="lg" options={KIND_OPTIONS} value={kind} onChange={(k) => { setKind(k); reset(); }} />
       </div>
 
-      {kind === 'trend' ? <TrendView today={today} /> : (<>
+      {kind === 'trend' ? <TrendView today={today} /> : kind === 'compare' ? (
+        <CompareView
+          today={today}
+          month={compareMonth}
+          onMonth={setCompareMonth}
+          onDrill={(filter) => {
+            comparedMonth = compareMonth;
+            onDrill(filter);
+          }}
+        />
+      ) : (<>
 
       {/* Period navigator; a custom range shows its start date instead (tap to change) */}
       {custom ? (

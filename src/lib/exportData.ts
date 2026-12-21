@@ -28,9 +28,9 @@ export interface SheetData {
 
 const L = {
   th: {
-    types: { income: 'รายรับ', expense: 'รายจ่าย', asset: 'สินทรัพย์', liability: 'หนี้สิน', transfer: 'โอนย้าย' },
+    types: { income: 'รายรับ', expense: 'รายจ่าย', asset: 'สินทรัพย์', liability: 'หนี้สิน', transfer: 'โอนย้าย', debt_payment: 'ชำระหนี้' },
     entries: 'รายการ',
-    entryHeader: ['วันที่', 'วันที่ (ข้อความ)', 'ประเภท', 'หมวดหมู่', 'รายรับ (บาท)', 'รายจ่าย (บาท)', 'ชำระด้วย / รับเข้า', 'บัญชีที่เชื่อม', 'ยอดบัญชีเปลี่ยน (บาท)', 'บันทึกช่วยจำ'],
+    entryHeader: ['วันที่', 'วันที่ (ข้อความ)', 'ประเภท', 'หมวดหมู่', 'รายรับ (บาท)', 'รายจ่าย (บาท)', 'ชำระด้วย / รับเข้า', 'บัญชีที่เชื่อม', 'ยอดบัญชีเปลี่ยน (บาท)', 'ยอดชำระ (บาท)', 'เงินต้น (บาท)', 'ดอกเบี้ย (บาท)', 'บันทึกช่วยจำ'],
     total: 'รวม',
     net: 'กำไรสุทธิ',
     summary: 'สรุปรายเดือน',
@@ -39,9 +39,9 @@ const L = {
     accountHeader: ['ชื่อบัญชี', 'ประเภท', 'ยอดเริ่มต้น (บาท)', 'ยอดปัจจุบัน (บาท)'],
   },
   en: {
-    types: { income: 'Income', expense: 'Expense', asset: 'Asset', liability: 'Liability', transfer: 'Transfer' },
+    types: { income: 'Income', expense: 'Expense', asset: 'Asset', liability: 'Liability', transfer: 'Transfer', debt_payment: 'Debt payment' },
     entries: 'Entries',
-    entryHeader: ['Date', 'Date (text)', 'Type', 'Category', 'Income (THB)', 'Expense (THB)', 'Paid with / Received into', 'Linked account', 'Account change (THB)', 'Note'],
+    entryHeader: ['Date', 'Date (text)', 'Type', 'Category', 'Income (THB)', 'Expense (THB)', 'Paid with / Received into', 'Linked account', 'Account change (THB)', 'Debt payment (THB)', 'Principal (THB)', 'Interest (THB)', 'Note'],
     total: 'Total',
     net: 'Net profit',
     summary: 'Monthly summary',
@@ -86,10 +86,13 @@ export function buildExport({ txs, categories, accounts, allAccountTxs, lang, di
       l.types[t.type],
       cat ? categoryLabel(cat, categories, display) : name(acc),
       t.type === 'income' ? money(t.amount) : null,
-      t.type === 'expense' ? money(t.amount) : null,
+      t.type === 'expense' ? money(t.amount) : t.type === 'debt_payment' && t.interestAmount ? money(t.interestAmount) : null,
       name(pay),
       name(acc),
       acc ? money(accountEffect(t, acc.kind)) : null,
+      t.type === 'debt_payment' ? money(t.amount) : null,
+      t.type === 'debt_payment' ? money(t.principalAmount ?? 0) : null,
+      t.type === 'debt_payment' ? money(t.interestAmount ?? 0) : null,
       t.note,
     ];
   });
@@ -98,10 +101,10 @@ export function buildExport({ txs, categories, accounts, allAccountTxs, lang, di
     name: l.entries,
     header: l.entryHeader,
     rows: entryRows,
-    widths: [18, 18, 10, 18, 14, 14, 18, 20, 20, 30],
+    widths: [18, 18, 14, 18, 14, 14, 18, 20, 20, 18, 16, 16, 30],
     footer: [
-      [null, null, null, l.total, money(total.income), money(total.expense), null, null, null, null],
-      [null, null, null, l.net, money(total.net), null, null, null, null, null],
+      [null, null, null, l.total, money(total.income), money(total.expense), null, null, null, null, null, null, null],
+      [null, null, null, l.net, money(total.net), null, null, null, null, null, null, null, null],
     ],
     // CSV already writes the date as text, so the twin column would be an exact duplicate.
     csvOmit: [1],

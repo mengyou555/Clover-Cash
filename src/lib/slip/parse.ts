@@ -30,7 +30,7 @@ export interface ParsedSlip {
   bankMentions: string[];
   /** A non-bank slip (e-wallet / shop receipt) and whose it is, e.g. "TrueMoney". */
   wallet?: string;
-  /** The word "MAKE" is on the slip (KBank's MAKE app): money moved from MAKE into K PLUS. */
+  /** The word "MAKE" is on the slip, or its reference starts "046" (KBank's MAKE app). */
   makeApp?: boolean;
 }
 
@@ -269,13 +269,36 @@ function findDateTime(lines: string[], now: number): ParsedSlip['datetime'] {
  * reference (from the QR, or the printed number) never is. Year: the one that puts it nearest now.
  */
 export function kbankDateFromRef(ref: string | undefined, now = Date.now()): number | undefined {
-  const m = ref && /^0\d{2}(\d{3})(\d{2})(\d{2})(\d{2})/.exec(ref);
+  // MAKE's "046" references carry only the day (see slipDateTime).
+  const m = ref && /^0(?!46)\d{2}(\d{3})(\d{2})(\d{2})(\d{2})/.exec(ref);
   if (!m) return undefined;
   const [day, h, min, s] = m.slice(1).map(Number);
   if (day < 1 || day > 366 || h > 23 || min > 59 || s > 59) return undefined;
   const y = new Date(now).getFullYear();
   const candidates = [y, y - 1].map((year) => new Date(year, 0, day, h, min, s).getTime()).filter((ms) => ms <= now + 86_400_000);
   return candidates.sort((a, b) => Math.abs(a - now) - Math.abs(b - now))[0];
+}
+
+/** MAKE by KBank references: "046" + day of the year (3), then letters and digits without a time. */
+export const isMakeRef = (ref: string | undefined) => /^046\d{3}/.test(ref ?? '');
+
+/**
+ * When the slip's money moved. KBank's QR reference beats the printed text, which may sit on artwork:
+ * K PLUS puts the whole date and time in it, MAKE only the day, so its time comes from the text.
+ */
+export function slipDateTime(qrRef: string | undefined, printed: ParsedSlip['datetime'], now = Date.now()): ParsedSlip['datetime'] {
+  if (!isMakeRef(qrRef)) {
+    const ms = kbankDateFromRef(qrRef, now);
+    return ms === undefined ? printed : { ms, sure: true };
+  }
+  const day = Number(qrRef!.slice(3, 6));
+  if (day < 1 || day > 366) return printed;
+  const time = printed ? new Date(printed.ms) : undefined;
+  const y = new Date(now).getFullYear();
+  const ms = [y, y - 1]
+    .map((year) => new Date(year, 0, day, time?.getHours() ?? 12, time?.getMinutes() ?? 0).getTime())
+    .find((x) => x <= now + 86_400_000);
+  return ms === undefined ? printed : { ms, sure: !!time };
 }
 
 // ── Reference number ────────────────────────────────────────────────────────────────────────
@@ -386,30 +409,62 @@ function findParties(lines: string[]): { parties: SlipParty[]; firstNameLine: nu
   return { parties, firstNameLine };
 }
 
+/**
+ * MAKE slips: sender, masked account, receiver (one to three lines), masked account, amount. The thin
+ * grey account numbers are read badly, so any line of digits without words counts as one; the receiver
+ * is what stands between the last two.
+ */
+function makeParties(lines: string[]): SlipParty[] {
+  const amountLine = lines.findIndex((l) => /(^|\s)[\d,]+\.\d{2}(?!\d)/.test(l) || containsKey(l, 'จำนวน'));
+  const head = lines.slice(0, amountLine < 0 ? 0 : amountLine);
+  const accounts = head.flatMap((l, i) => (isMaskJunk(l) && !/\d:\d\d/.test(l) ? [i] : []));
+  const [first, last] = accounts.slice(-2);
+  if (last === undefined) return [];
+  const isName = (l: string) => (l.match(/[a-zก-ฮ]/gi)?.length ?? 0) >= 3 && !banksInLine(l).length;
+  const receiver = head.slice(first + 1, last).filter(isName).slice(-3).map(stripLabels).join(' ');
+  const sender = stripLabels(head[first - 1] ?? '');
+  return [
+    ...(sender ? [{ name: sender, bank: '004', role: 'from' as const }] : []),
+    ...(receiver ? [{ name: receiver, role: 'to' as const }] : []),
+  ];
+}
+
+/** A MAKE date that wasn't read for certain keeps only the printed "HH:MM"; the day comes from the QR. */
+function makeDateTime(lines: string[], found: ParsedSlip['datetime'], now: number): ParsedSlip['datetime'] {
+  if (found?.sure) return found;
+  const time = lines.map((l) => /(?<![\d:])([01]?\d|2[0-3])\s?:\s?([0-5]\d)(?![\d:])/.exec(l)).find(Boolean);
+  return time ? { ms: new Date(found?.ms ?? now).setHours(Number(time[1]), Number(time[2]), 0, 0), sure: false } : undefined;
+}
+
 // ── All together ────────────────────────────────────────────────────────────────────────────
 
 /** Reads what it can from a slip's OCR lines. Every field is optional: slips differ by bank. */
 export function parseSlipText(ocr: OcrLine[], now = Date.now()): ParsedSlip {
   const meta = ocr.filter((l) => l.text.trim());
   const lines = meta.map((l) => normalizeLine(l.text));
-  const { parties, firstNameLine } = findParties(lines);
+  const ref = findRef(lines);
+  const makeApp = isMakeRef(ref) || /\bmake\b/i.test(lines.join(' '));
+  const found = findParties(lines);
+  const { firstNameLine } = found;
+  const makeFound = makeApp ? makeParties(lines) : [];
+  const parties = makeFound.length ? makeFound : found.parties;
   const bankMentions = lines.flatMap((l) => banksInLine(l).slice(0, 1));
   // The sending bank: the sender block's bank, else a bank named in the header (the app's own brand).
   // With a single party read we can't tell sender from receiver, so only the header counts then.
   const headerBank = lines.slice(0, firstNameLine).flatMap(banksInLine)[0];
-  const ref = findRef(lines);
   const senderBank = senderOf({ parties })?.bank ?? headerBank;
   const isKbank = senderBank === '004' || bankMentions.includes('004');
   const refDate = isKbank ? kbankDateFromRef(ref, now) : undefined;
+  const printed = findDateTime(lines, now);
   return {
     amount: findAmount(lines, meta, now),
-    datetime: refDate !== undefined ? { ms: refDate, sure: true } : findDateTime(lines, now),
+    datetime: refDate !== undefined ? { ms: refDate, sure: true } : makeApp ? makeDateTime(lines, printed, now) : printed,
     ref,
     parties,
     senderBank,
     bankMentions,
     ...(bankMentions.length === 0 || findWallet(lines.slice(0, 4)) ? { wallet: findWallet(lines) } : {}),
-    ...(/\bmake\b/i.test(lines.join(' ')) && { makeApp: true }),
+    ...(makeApp && { makeApp: true }),
   };
 }
 

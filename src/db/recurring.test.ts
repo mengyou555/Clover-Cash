@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { db } from './db';
 import { createRule, deleteRule, runDueRules, setRuleActive, updateRule } from './recurring';
-import { getAccountBalance } from './transactions';
+import { addTransaction, getAccountBalance } from './transactions';
 
 const at = (y: number, m: number, d: number, h = 9) => new Date(y, m - 1, d, h).getTime();
 
@@ -25,6 +25,19 @@ describe('recurring rules', () => {
     expect(txs.map((t) => new Date(t.datetime).getMonth() + 1)).toEqual([8, 9, 10]);
     expect(txs[0]).toMatchObject({ amount: 300000, note: 'ค่าห้อง', paymentAccountId: template.paymentAccountId });
     expect(await getAccountBalance(template.paymentAccountId)).toBe(-900000);
+  });
+
+  it('saves the first entry and rule in one transaction', async () => {
+    const template = await rentTemplate();
+    const datetime = at(2026, 10, 1);
+    await db.transaction('rw', [db.recurring, db.transactions, db.accounts, db.categories], async () => {
+      const recurringId = await createRule(template, datetime, { frequency: 'daily', weekdays: [] });
+      await addTransaction({ ...template, datetime, recurringId });
+    });
+
+    expect(await db.recurring.count()).toBe(1);
+    expect(await db.transactions.count()).toBe(1);
+    expect((await db.transactions.toArray())[0].recurringId).toBeTruthy();
   });
 
   it('is idempotent: running twice creates nothing new', async () => {

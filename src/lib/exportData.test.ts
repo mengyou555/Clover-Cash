@@ -37,7 +37,27 @@ describe('buildExport', () => {
     expect(pay[6]).toBe('เงินสด');
     expect(pay[7]).toBe('ผ่อนรถ');
     expect(pay[8]).toEqual({ baht: -500 });
-    expect(pay[9]).toBe('งวด ต.ค.');
+    expect(pay[12]).toBe('งวด ต.ค.');
+  });
+
+  it('exports debt payment total and split while counting only interest as expense', () => {
+    const payment = tx({
+      type: 'debt_payment', amount: 30_000, principalAmount: 25_000, interestAmount: 5_000,
+      categoryId: 'pay', accountId: 'loan', paymentAccountId: 'cash', datetime: oct, note: 'loan',
+    });
+    const [e, s, b] = buildExport({
+      txs: [payment],
+      categories,
+      accounts,
+      allAccountTxs: [payment],
+      lang: 'en',
+      display: (n) => n ?? '',
+    });
+    expect(e.rows[0][5]).toEqual({ baht: 50 });
+    expect(e.rows[0].slice(9, 12)).toEqual([{ baht: 300 }, { baht: 250 }, { baht: 50 }]);
+    expect(e.rows[0][8]).toEqual({ baht: -250 });
+    expect(s.rows[0]).toEqual(['2026-10', { baht: 0 }, { baht: 50 }, { baht: -50 }]);
+    expect(b.rows.map((row) => row[3])).toEqual([{ baht: 700 }, { baht: 29750 }]);
   });
 
   it('adds totals and a net profit footer', () => {

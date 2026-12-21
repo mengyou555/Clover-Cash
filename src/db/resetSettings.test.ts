@@ -48,6 +48,13 @@ describe('settings reset', () => {
   it('requires the password and recreates starter data after deleting all app data', async () => {
     await db.settings.put({ key: 'language', value: 'en' });
     await db.settings.put({ key: 'dailyGoal', value: 12345 });
+    const goalDate = new Date();
+    await db.monthlyGoals.put({
+      id: `${goalDate.getFullYear()}-${String(goalDate.getMonth() + 1).padStart(2, '0')}`,
+      year: goalDate.getFullYear(),
+      month: goalDate.getMonth() + 1,
+      targetAmount: 12345,
+    });
     const tx = { id: 'tx', type: 'income' as const, amount: 100, datetime: 1, createdAt: 1, updatedAt: 1, note: 'delete' };
     await db.transactions.add(tx);
     await db.recurring.add({
@@ -75,6 +82,7 @@ describe('settings reset', () => {
     expect((await db.settings.get('language'))?.value).toBe(DEFAULT_SETTINGS.language);
     expect((await db.settings.get('dailyGoal'))?.value).toBe(DEFAULT_SETTINGS.dailyGoal);
     expect(await db.transactions.count()).toBe(0);
+    expect(await db.monthlyGoals.count()).toBe(0);
     expect(await db.recurring.count()).toBe(0);
     expect(await db.slipInbox.count()).toBe(0);
     expect(await db.trash.count()).toBe(0);

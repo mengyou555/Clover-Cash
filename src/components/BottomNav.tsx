@@ -1,14 +1,15 @@
 import { useState } from 'react';
-import { ChartPie, History, House, Plus, Settings, type LucideIcon } from 'lucide-react';
+import { ChartPie, History, House, Plus, WalletCards, type LucideIcon } from 'lucide-react';
 import { useT, type MessageKey } from '../i18n';
 
-export type Tab = 'home' | 'history' | 'stats' | 'settings';
+/** Settings opens from the gear on Home, so it has no button here. */
+export type Tab = 'home' | 'history' | 'stats' | 'assets' | 'settings';
 
 const TABS: { tab: Tab; label: MessageKey; icon: LucideIcon }[] = [
   { tab: 'home', label: 'navHome', icon: House },
   { tab: 'history', label: 'navHistory', icon: History },
   { tab: 'stats', label: 'navStats', icon: ChartPie },
-  { tab: 'settings', label: 'navSettings', icon: Settings },
+  { tab: 'assets', label: 'tabAssets', icon: WalletCards },
 ];
 
 interface BottomNavProps {

@@ -91,6 +91,7 @@ describe('Me2DB', () => {
       slipInbox: 'id, &key, addedAt',
       trash: 'id, deletedAt',
     });
+
     await v9.table('transactions').add({
       id: 'existing', type: 'expense', amount: 100, datetime: 1, note: '', createdAt: 1, updatedAt: 1,
     });
@@ -101,6 +102,28 @@ describe('Me2DB', () => {
     await db.tags.add({ id: 'tag-a', name: 'Work', color: '#3987e5', order: 0 });
     await db.transactions.update('existing', { tagIds: ['tag-a'] });
     expect(await db.transactions.where('tagIds').equals('tag-a').count()).toBe(1);
+  });
+
+  it('v11 migrates the legacy monthly goal to the current month', async () => {
+    const name = `test-${n++}`;
+    const v10 = new Dexie(name);
+    v10.version(10).stores({
+      categories: 'id, kind, order',
+      accounts: 'id, kind, order',
+      transactions: 'id, datetime, [type+datetime], categoryId, accountId, paymentAccountId, recurringId, slipRef, *tagIds',
+      recurring: 'id',
+      settings: 'key',
+      slipInbox: 'id, &key, addedAt',
+      trash: 'id, deletedAt',
+      tags: 'id, &name, order',
+    });
+    await v10.table('settings').put({ key: 'monthlyGoal', value: 3_000_000 });
+    v10.close();
+
+    db = new Me2DB(name);
+    const now = new Date();
+    const id = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    expect(await db.monthlyGoals.get(id)).toMatchObject({ year: now.getFullYear(), month: now.getMonth() + 1, targetAmount: 3_000_000 });
   });
 
   it('queries today by the [type+datetime] index', async () => {

@@ -1,5 +1,5 @@
-import { formatLongDate, formatMonth, yearsAgo } from '../lib/datetime';
-import type { Period } from '../lib/stats';
+import { formatLongDate, formatMonth, formatShortDate, yearsAgo } from '../lib/datetime';
+import { periodRange, type Period } from '../lib/stats';
 import type { Translator } from './index';
 
 /**
@@ -33,9 +33,15 @@ export function customRangeLabel(t: Translator, from: number, now?: number): str
   return t('customRange', { from: withYear(t, formatLongDate(from, t.locale), from, now) });
 }
 
-/** Stats period label: day + month / month / relative year. */
+/** Stats period label: day + month / first and last day of the week / month / relative year. */
 export function periodLabel(t: Translator, period: Period, anchor: number, now?: number): string {
   if (period === 'day') return withYear(t, formatLongDate(anchor, t.locale), anchor, now);
+  if (period === 'week') {
+    const { from, to } = periodRange('week', anchor);
+    const days = `${formatShortDate(from, t.locale)} – ${formatShortDate(to - 1, t.locale)}`;
+    const at = now ?? Date.now();
+    return at >= from && at < to ? `${t('thisWeek')} · ${days}` : withYear(t, days, from, now);
+  }
   if (period === 'month') return monthLabel(t, anchor, now);
   return relativeYear(t, anchor, now) || t('thisYear');
 }

@@ -11,7 +11,7 @@ export interface TrendMonth {
 }
 
 /** Income / counted expense / net for each of the `months` months ending with the one containing `now`, oldest first. */
-export function monthlyTrend(txs: Pick<Transaction, 'type' | 'amount' | 'notExpense' | 'datetime'>[], now: number, months: number): TrendMonth[] {
+export function monthlyTrend(txs: Pick<Transaction, 'type' | 'amount' | 'notExpense' | 'interestAmount' | 'datetime'>[], now: number, months: number): TrendMonth[] {
   const starts = Array.from({ length: months }, (_, i) => startOfMonth(now, i - months + 1));
   return starts.map((month, i) => {
     const end = i + 1 < starts.length ? starts[i + 1] : startOfMonth(now, 1);

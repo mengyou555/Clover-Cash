@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { ChevronRight, HandCoins } from 'lucide-react';
+import { ChevronRight, HandCoins, RefreshCw } from 'lucide-react';
 import { TransactionRow } from '../../components/TransactionRow';
 import type { Account, Category, Tag, Transaction } from '../../db/types';
 import { useT } from '../../i18n';
@@ -16,6 +16,7 @@ interface RecentSheetProps {
   accounts: Map<string, Account>;
   tags: Map<string, Tag>;
   onSeeAll: () => void;
+  onRefresh?: () => Promise<void>;
   onEdit: (tx: Transaction) => void;
   onQuickAdd: () => void;
 }
@@ -24,9 +25,10 @@ interface RecentSheetProps {
  * Recent transactions as a pull-up sheet pinned to the bottom of Home. Collapsed it peeks the latest
  * entries so the gauge stays the focus; drag or tap the handle to expand. Back/Esc/backdrop collapse it.
  */
-export function RecentSheet({ txs, categories, accounts, tags, onSeeAll, onEdit, onQuickAdd }: RecentSheetProps) {
+export function RecentSheet({ txs, categories, accounts, tags, onSeeAll, onRefresh, onEdit, onQuickAdd }: RecentSheetProps) {
   const t = useT();
   const [expanded, setExpanded] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   /** Pixel offset while a drag is in progress (null = at rest). */
   const [drag, setDrag] = useState<number | null>(null);
   const sheet = useRef<HTMLDivElement>(null);
@@ -183,6 +185,26 @@ export function RecentSheet({ txs, categories, accounts, tags, onSeeAll, onEdit,
             >
               <h2 className="font-semibold">{t('recent')}</h2>
             </button>
+            {onRefresh && (
+              // 44px target without making the header taller.
+              <button
+                type="button"
+                disabled={refreshing}
+                aria-busy={refreshing}
+                aria-label={t('refreshNow')}
+                onClick={async () => {
+                  setRefreshing(true);
+                  try {
+                    await onRefresh();
+                  } finally {
+                    setRefreshing(false);
+                  }
+                }}
+                className="-my-3 flex h-11 w-11 shrink-0 items-center justify-center self-start rounded-full text-accent active:bg-surface-2 disabled:opacity-60"
+              >
+                <RefreshCw size={18} className={refreshing ? 'animate-spin' : ''} />
+              </button>
+            )}
             {!!txs?.length && (
               <button type="button" onClick={onSeeAll} className="flex shrink-0 items-center self-start text-sm font-semibold text-accent">
                 {t('seeAll')}

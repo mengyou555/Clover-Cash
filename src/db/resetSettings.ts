@@ -90,13 +90,15 @@ async function applyFreshSeed(): Promise<void> {
   const seed = buildSeed();
   await db.transaction(
     'rw',
-    [db.categories, db.accounts, db.transactions, db.recurring, db.settings, db.slipInbox, db.trash],
+    [db.categories, db.accounts, db.transactions, db.recurring, db.settings, db.monthlyGoals, db.timedGoals, db.slipInbox, db.trash],
     async () => {
       await db.categories.clear();
       await db.accounts.clear();
       await db.transactions.clear();
       await db.recurring.clear();
       await db.settings.clear();
+      await db.monthlyGoals.clear();
+      await db.timedGoals.clear();
       await db.slipInbox.clear();
       await db.trash.clear();
       await db.categories.bulkAdd(seed.categories);

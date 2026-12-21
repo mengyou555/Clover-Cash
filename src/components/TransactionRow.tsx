@@ -13,6 +13,7 @@ const AMOUNT_COLOR: Record<Transaction['type'], string> = {
   asset: 'text-asset',
   liability: 'text-liability',
   transfer: 'text-asset',
+  debt_payment: 'text-expense',
 };
 
 interface TransactionRowProps {
@@ -44,7 +45,17 @@ export function TransactionRow({ tx, categories, accounts, tags, amount, onTimeT
         t('tipAmountDisplay', { amount: formatBaht(tx.tipAmount) }),
       ]
     : [];
-  const details = (isTransfer ? [tx.note || t('transfer')] : [...tipDetails, tx.note || linkedName, payment && t.display(payment.name)])
+  const debtDetails = tx.type === 'debt_payment'
+    ? [
+        t('principalAmountDisplay', { amount: formatBaht(tx.principalAmount ?? tx.amount) }),
+        tx.interestAmount ? t('interestAmountDisplay', { amount: formatBaht(tx.interestAmount) }) : undefined,
+      ]
+    : [];
+  const details = (isTransfer
+    ? [tx.note || t('transfer')]
+    : tx.type === 'debt_payment'
+      ? [tx.note, linkedName, payment && t.display(payment.name), ...debtDetails]
+      : [...tipDetails, tx.note || linkedName, payment && t.display(payment.name)])
     .filter(Boolean)
     .join(' · ');
   const tagItems = (tx.tagIds ?? []).map((id) => tags?.get(id)).filter((tag): tag is Tag => !!tag);

@@ -1,7 +1,7 @@
 import type { Satang, Transaction } from '../db/types';
 import { startOfDay, startOfMonth } from './datetime';
 
-export type Period = 'day' | 'month' | 'year';
+export type Period = 'day' | 'week' | 'month' | 'year';
 
 /** [from, to) for the period containing `anchor`. */
 export function periodRange(period: Period, anchor: number): { from: number; to: number } {
@@ -11,6 +11,14 @@ export function periodRange(period: Period, anchor: number): { from: number; to:
       const from = startOfDay(anchor);
       return { from, to: new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime() };
     }
+    case 'week': {
+      // Monday to Sunday, like the weekly goal.
+      const monday = d.getDate() - ((d.getDay() + 6) % 7);
+      return {
+        from: new Date(d.getFullYear(), d.getMonth(), monday).getTime(),
+        to: new Date(d.getFullYear(), d.getMonth(), monday + 7).getTime(),
+      };
+    }
     case 'month':
       return { from: startOfMonth(anchor), to: startOfMonth(anchor, 1) };
     case 'year':
@@ -18,10 +26,11 @@ export function periodRange(period: Period, anchor: number): { from: number; to:
   }
 }
 
-/** Moves the anchor by `delta` days / months / years (DST-safe via calendar arithmetic). */
+/** Moves the anchor by `delta` days / weeks / months / years (DST-safe via calendar arithmetic). */
 export function shiftAnchor(period: Period, anchor: number, delta: number): number {
   const d = new Date(periodRange(period, anchor).from);
   if (period === 'day') d.setDate(d.getDate() + delta);
+  else if (period === 'week') d.setDate(d.getDate() + delta * 7);
   else if (period === 'month') d.setMonth(d.getMonth() + delta);
   else d.setFullYear(d.getFullYear() + delta);
   return d.getTime();
@@ -39,15 +48,17 @@ export interface BreakdownRow {
  * list always adds up to 100.0% (naive rounding can show 99.9% or 100.1%).
  */
 export function breakdown(
-  txs: Pick<Transaction, 'categoryId' | 'amount' | 'notExpense' | 'tipAmount'>[],
+  txs: (Pick<Transaction, 'categoryId' | 'amount' | 'notExpense' | 'tipAmount'>
+    & Partial<Pick<Transaction, 'type' | 'interestAmount'>>)[],
   tipCategoryId?: string,
 ): { total: Satang; rows: BreakdownRow[] } {
   const sums = new Map<string, Satang>();
   for (const t of txs) {
     // Expenses hidden from the stats (credit top-ups, change given back) still count toward profit elsewhere.
     if (t.categoryId && !t.notExpense) {
+      const amount = t.type === 'debt_payment' ? t.interestAmount ?? 0 : t.amount;
       const tip = tipCategoryId ? (t.tipAmount ?? 0) : 0;
-      const categoryAmount = t.amount - tip;
+      const categoryAmount = amount - tip;
       if (categoryAmount > 0) sums.set(t.categoryId, (sums.get(t.categoryId) ?? 0) + categoryAmount);
       if (tip > 0 && tipCategoryId) sums.set(tipCategoryId, (sums.get(tipCategoryId) ?? 0) + tip);
     }

@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { startOfDay, startOfMonth } from '../lib/datetime';
-import { accountBalance, balanceSummary, summarize, type DaySummary } from '../lib/ledger';
+import { accountBalance, balanceSummary, monthlyGoalStatus, summarize, type DaySummary } from '../lib/ledger';
 import { allAccountTransactions, transactionsForAccount } from './transactions';
 import { db } from './db';
 import { buildTemplates } from '../lib/templates';
 import { categoryFamilyIds } from '../lib/categories';
-import type { Account, Category, Tag, Transaction, TransactionType } from './types';
+import { monthlyGoalId, type Account, type Category, type Tag, type Transaction, type TransactionType } from './types';
+import { currentMonthlyGoal } from './monthlyGoals';
+import { currentWeeklyGoal, startOfWeek } from './timedGoals';
 
 /** Local midnight today; rolls over at midnight while the app stays open. */
 export function useDayStart(): number {
@@ -21,16 +23,17 @@ export function useDayStart(): number {
   return dayStart;
 }
 
-/** Live income / expense / net for the day starting at `dayStart`. */
+/** Live income / expense / debt-interest / net for the day starting at `dayStart`. */
 export function useDaySummary(dayStart: number): DaySummary | undefined {
   return useLiveQuery(async () => {
-    const end = dayStart + 86_400_000;
-    const [income, expense] = await Promise.all(
-      (['income', 'expense'] as const).map((type) =>
-        db.transactions.where('[type+datetime]').between([type, dayStart], [type, end], true, false).toArray(),
+    const nextDay = new Date(dayStart);
+    nextDay.setDate(nextDay.getDate() + 1);
+    const [income, expense, debtPayments] = await Promise.all(
+      (['income', 'expense', 'debt_payment'] as const).map((type) =>
+        db.transactions.where('[type+datetime]').between([type, dayStart], [type, nextDay.getTime()], true, false).toArray(),
       ),
     );
-    return summarize([...income, ...expense]);
+    return summarize([...income, ...expense, ...debtPayments]);
   }, [dayStart]);
 }
 
@@ -38,17 +41,9 @@ export function useRecentTransactions(limit: number) {
   return useLiveQuery(() => db.transactions.orderBy('datetime').reverse().limit(limit).toArray(), [limit]);
 }
 
-/** All entries in the month starting at `monthStart`, newest first. */
-export function useMonthTransactions(monthStart: number) {
-  return useLiveQuery(
-    () =>
-      db.transactions
-        .where('datetime')
-        .between(monthStart, startOfMonth(monthStart, 1), true, false)
-        .reverse()
-        .toArray(),
-    [monthStart],
-  );
+/** All entries in [from, to), newest first. */
+export function useTransactionsBetween(from: number, to: number) {
+  return useLiveQuery(() => db.transactions.where('datetime').between(from, to, true, false).reverse().toArray(), [from, to]);
 }
 
 /** One category's entries in [from, to), newest first (Stats → History drill-down). */
@@ -69,9 +64,100 @@ export function useCategoryTransactions(categoryId: string, from: number, to: nu
 /** Entries of one type in [from, to), via the [type+datetime] index. */
 export function useRangeTransactions(type: 'income' | 'expense', from: number, to: number) {
   return useLiveQuery(
-    () => db.transactions.where('[type+datetime]').between([type, from], [type, to], true, false).toArray(),
+    async () => {
+      const types = type === 'expense' ? ['expense', 'debt_payment'] as const : ['income'] as const;
+      const rows = await Promise.all(types.map((entryType) =>
+        db.transactions.where('[type+datetime]').between([entryType, from], [entryType, to], true, false).toArray(),
+      ));
+      return rows.flat();
+    },
     [type, from, to],
   );
+}
+
+export interface DashboardCalculation {
+  today: DaySummary;
+  month: DaySummary;
+  balances: { assets: number; liabilities: number; cash: number | undefined };
+  monthlyGoal: number;
+  goalProgressPercent: number;
+  remainingDays: number;
+  dynamicDailyTarget: number;
+  todayNetProfit: number;
+  remainingTodayTarget: number;
+  gaugeMax: number;
+  weeklyGoal: number;
+  /** Categories behind today's spending that lowers profit but isn't in the expense total. */
+  todayHiddenCategoryIds: string[];
+  weeklyNet: number;
+  /** This month's net that counts towards the goal: the whole month, or since the goal was reset. */
+  monthlyNet: number;
+  /** When the week's / month's goal was reset, if it was. */
+  weeklyResetAt?: number;
+  monthlyResetAt?: number;
+  timedGoal: number;
+  timedNet: number;
+  timedGoalRemaining: number;
+}
+
+/** Rebuilds dashboard figures and account balances directly from transactions and opening balances. */
+export async function recalculateAll(now = Date.now()): Promise<DashboardCalculation> {
+  const dayStart = startOfDay(now);
+  const nextDay = new Date(dayStart);
+  nextDay.setDate(nextDay.getDate() + 1);
+  const monthStart = startOfMonth(now);
+  const [transactions, accounts, goal, weeklyGoal, timedGoal, cash] = await Promise.all([
+    db.transactions.toArray(),
+    db.accounts.toArray(),
+    currentMonthlyGoal(now),
+    currentWeeklyGoal(now),
+    db.timedGoals.get('custom'),
+    db.settings.get('cashAccountId'),
+  ]);
+  const todayTxs = transactions.filter((tx) => tx.datetime >= dayStart && tx.datetime < nextDay.getTime());
+  const today = summarize(todayTxs);
+  const month = summarize(transactions.filter((tx) => tx.datetime >= monthStart && tx.datetime < startOfMonth(now, 1)));
+  const monthlyResetAt = goal?.resetAt;
+  const monthlyNet = monthlyResetAt === undefined ? month.net
+    : summarize(transactions.filter((tx) => tx.datetime >= Math.max(monthStart, monthlyResetAt) && tx.datetime < startOfMonth(now, 1))).net;
+  const status = monthlyGoalStatus(monthlyNet, goal?.targetAmount ?? 0, now);
+  const dynamicDailyTarget = status.perDay;
+  const todayNetProfit = today.net;
+  const weekStart = startOfWeek(now);
+  const weekEnd = weekStart + 7 * 86_400_000;
+  const weeklyNet = summarize(transactions.filter((tx) => tx.datetime >= Math.max(weekStart, weeklyGoal?.resetAt ?? 0) && tx.datetime < weekEnd)).net;
+  const timedNet = timedGoal
+    ? summarize(transactions.filter((tx) => tx.datetime >= timedGoal.startDate && tx.datetime <= timedGoal.endDate)).net
+    : 0;
+  return {
+    today,
+    todayHiddenCategoryIds: [...new Set(todayTxs.flatMap((tx) => (tx.type === 'expense' && tx.notExpense && tx.categoryId ? [tx.categoryId] : [])))],
+    month,
+    balances: balanceSummary(accounts, transactions, (cash?.value as string | undefined) ?? ''),
+    monthlyGoal: goal?.targetAmount ?? 0,
+    goalProgressPercent: goal?.targetAmount ? Math.round((monthlyNet / goal.targetAmount) * 100) : 0,
+    remainingDays: status.daysLeft,
+    dynamicDailyTarget,
+    todayNetProfit,
+    remainingTodayTarget: Math.max(0, dynamicDailyTarget - todayNetProfit),
+    gaugeMax: dynamicDailyTarget > 0 ? Math.max(50_000, Math.ceil((dynamicDailyTarget * 1.5) / 50_000) * 50_000) : 0,
+    weeklyGoal: weeklyGoal?.targetAmount ?? 0,
+    weeklyNet,
+    monthlyNet,
+    weeklyResetAt: weeklyGoal?.resetAt,
+    monthlyResetAt,
+    timedGoal: timedGoal?.targetAmount ?? 0,
+    timedNet,
+    timedGoalRemaining: timedGoal ? Math.max(0, timedGoal.targetAmount - timedNet) : 0,
+  };
+}
+
+/** Dexie live queries rerun this calculation after any transaction, account, or goal write. */
+export function useDashboardCalculation(dayStart: number) {
+  const monthStart = startOfMonth(dayStart);
+  const monthDate = new Date(monthStart);
+  const id = monthlyGoalId(monthDate.getFullYear(), monthDate.getMonth() + 1);
+  return useLiveQuery(() => recalculateAll(), [dayStart, id]);
 }
 
 export function filterByTag(txs: Transaction[], tagId?: string): Transaction[] {

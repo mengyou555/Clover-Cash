@@ -7,6 +7,8 @@ export interface EntryTemplate {
   categoryId?: string;
   accountId?: string;
   paymentAccountId?: string;
+  principalAmount?: Satang;
+  interestAmount?: Satang;
   direction?: Transaction['direction'];
   tagIds?: string[];
   count: number;
@@ -21,7 +23,10 @@ export function buildTemplates(txs: Transaction[], max = 6, minUses = 2): EntryT
   const groups = new Map<string, EntryTemplate>();
   for (const t of txs) {
     const tagIds = [...(t.tagIds ?? [])].sort();
-    const key = [t.type, t.categoryId ?? '', t.accountId ?? '', t.paymentAccountId ?? '', t.direction ?? '', t.amount, tagIds.join(',')].join('|');
+    const key = [
+      t.type, t.categoryId ?? '', t.accountId ?? '', t.paymentAccountId ?? '', t.direction ?? '',
+      t.amount, t.principalAmount ?? '', t.interestAmount ?? '', tagIds.join(','),
+    ].join('|');
     const g = groups.get(key);
     if (g) {
       g.count += 1;
@@ -30,6 +35,7 @@ export function buildTemplates(txs: Transaction[], max = 6, minUses = 2): EntryT
       groups.set(key, {
         key, type: t.type, amount: t.amount, categoryId: t.categoryId, accountId: t.accountId,
         paymentAccountId: t.paymentAccountId, direction: t.direction, tagIds, count: 1, last: t.datetime,
+        principalAmount: t.principalAmount, interestAmount: t.interestAmount,
       });
     }
   }

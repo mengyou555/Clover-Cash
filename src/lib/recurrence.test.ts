@@ -67,4 +67,12 @@ describe('nextOccurrence', () => {
     const rule = { frequency: 'monthly' as const, weekdays: [], startDate: at(2026, 1, 25) };
     expect(fmt([nextOccurrence(rule, at(2026, 10, 7))!])).toEqual(['2026-10-25 9:00']);
   });
+
+  it('does not show a same-day occurrence already covered by lastRunDate', () => {
+    const due = at(2026, 12, 12, 17, 48);
+    const rule = {
+      frequency: 'daily' as const, weekdays: [], startDate: due, lastRunDate: due,
+    };
+    expect(fmt([nextOccurrence(rule, at(2026, 12, 12, 17, 47))!])).toEqual(['2026-12-13 17:48']);
+  });
 });

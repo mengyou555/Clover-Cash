@@ -3,13 +3,14 @@ import { Check, Trash2, Wallet } from 'lucide-react';
 import { BottomSheet } from '../../components/BottomSheet';
 import { Icon, ItemAvatar } from '../../components/Icon';
 import { removeAccount, removeCategory, saveAccount, saveCategory, setAccountBalance } from '../../db/catalog';
+import { useSettings } from '../../db/settings';
 import type { Account, Category, Satang, TransactionType } from '../../db/types';
 import { useT } from '../../i18n';
 import { formatBaht, satangToInput, toSatang } from '../../lib/money';
 import { CATEGORY_PALETTE, NEUTRAL } from '../../lib/palette';
 import { IconPicker } from './IconPicker';
 
-export type ManageKind = Exclude<TransactionType, 'transfer'>;
+export type ManageKind = Exclude<TransactionType, 'transfer' | 'debt_payment'>;
 export const isAccountKind = (k: ManageKind): k is 'asset' | 'liability' => k === 'asset' || k === 'liability';
 
 const SWATCHES = [...CATEGORY_PALETTE, NEUTRAL];
@@ -46,6 +47,7 @@ const toSignedSatang = (s: string) => (s.startsWith('-') ? -toSatang(s.slice(1))
 
 export function ItemEditorSheet({ open, kind, item, categories, suggestedColor, accounts, currentBalance, onClose, onDone }: ItemEditorSheetProps) {
   const t = useT();
+  const { hiddenBalanceAccountIds } = useSettings();
   const accountKind = isAccountKind(kind);
   const [name, setName] = useState('');
   const [icon, setIcon] = useState('');
@@ -145,6 +147,7 @@ export function ItemEditorSheet({ open, kind, item, categories, suggestedColor, 
             <div className="mt-1 flex items-center gap-2 rounded-xl bg-surface-2 px-4 py-3 focus-within:ring-2 focus-within:ring-accent">
               <span className="text-muted">฿</span>
               <input
+                type={isExistingAccount && item && item.kind === 'asset' && hiddenBalanceAccountIds.includes(item.id) ? 'password' : 'text'}
                 value={opening}
                 onChange={(e) => setOpening(cleanAmount(e.target.value))}
                 inputMode="decimal"

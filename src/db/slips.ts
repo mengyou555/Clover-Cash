@@ -28,6 +28,10 @@ export async function lastPaymentFor(categoryId: string): Promise<string | undef
   return entries.filter((t) => t.paymentAccountId).sort((a, b) => b.datetime - a.datetime)[0]?.paymentAccountId;
 }
 
+/** The asset account named after MAKE ("Make", "MAKE by KBank"), if the user has one. */
+export const makeAccount = (accounts: Account[]): Account | undefined =>
+  accounts.find((a) => a.kind === 'asset' && !a.archived && /(^|[^a-z])make($|[^a-z])/i.test(a.name));
+
 /** The asset a bank transfer most likely went through: one named after that bank, else the generic bank account. */
 export function accountForBank(accounts: Account[], bank: string | undefined): Account | undefined {
   const assets = accounts.filter((a) => a.kind === 'asset' && !a.archived);

@@ -24,6 +24,12 @@ describe('pendingRecurring', () => {
     const daily = rule({ frequency: 'daily', startDate: new Date(2026, 0, 1, 8).getTime() });
     expect(pendingRecurring([daily], now)).toBe(16 * 50000); // 16th..31st at 08:00
   });
+  it('reserves only recurring debt interest, not principal', () => {
+    const debtRule = rule({
+      template: { type: 'debt_payment', amount: 50_000, principalAmount: 45_000, interestAmount: 5_000, accountId: 'loan', note: '' },
+    });
+    expect(pendingRecurring([debtRule], now)).toBe(5_000);
+  });
 });
 
 describe('budgetStatus', () => {
@@ -43,10 +49,11 @@ describe('monthlyTrend', () => {
     const now = new Date(2026, 9, 15).getTime();
     const t = monthlyTrend([
       { type: 'income', amount: 100, datetime: new Date(2026, 9, 2).getTime() },
+      { type: 'debt_payment', amount: 500, interestAmount: 50, datetime: new Date(2026, 9, 4).getTime() },
       { type: 'expense', amount: 30, datetime: new Date(2026, 8, 30).getTime() },
       { type: 'expense', amount: 999, notExpense: true, datetime: new Date(2026, 9, 3).getTime() },
       { type: 'income', amount: 7, datetime: new Date(2026, 5, 1).getTime() },
     ], now, 3);
-    expect(t.map((m) => [new Date(m.month).getMonth(), m.income, m.expense, m.net])).toEqual([[7, 0, 0, 0], [8, 0, 30, -30], [9, 100, 0, -899]]);
+    expect(t.map((m) => [new Date(m.month).getMonth(), m.income, m.expense, m.net])).toEqual([[7, 0, 0, 0], [8, 0, 30, -30], [9, 100, 50, -949]]);
   });
 });

@@ -1,4 +1,4 @@
-﻿import type { Settings } from '../db/types';
+import type { Settings } from '../db/types';
 
 interface AccentVars {
   '--accent': string;
@@ -77,6 +77,13 @@ export const PALETTES: Palette[] = [
     name: ['เบอร์รี่', 'Berry'],
     light: vars(['#f9eff7', '#fefafd', '#f6e3ee', '#eeceda', '#2a2040', '#65547f', '#4e3c68', '#8f91fe', '#f9ebd3', '#2b7450', '#b73c1e', '#4f51c9', '#885e12']),
     dark: vars(['#17121f', '#211a2c', '#2d2439', '#3a2f48', '#f9eff7', '#b9abc9', '#8f91fe', '#eeceda', '#15122a', '#6ac290', '#f08a6b', '#a9abff', '#f9d9a0']),
+  },
+  {
+    // Charcoal ledger: blue income, red expense, coral accent.
+    key: 'ledger',
+    name: ['ชาร์โคล', 'Charcoal'],
+    light: vars(['#f3f4f6', '#ffffff', '#ebecef', '#dcdee3', '#1f2126', '#5c5f68', '#c44534', '#f0705f', '#ffffff', '#1f62c4', '#c03a2a', '#6a4fc0', '#8a5a0c']),
+    dark: vars(['#1d1e21', '#26282d', '#32343a', '#404249', '#f5f5f6', '#acaeb6', '#f0705f', '#f6a599', '#2a0b06', '#7fb0ff', '#fb8a7b', '#c0b0f5', '#e8c27f']),
   },
   {
     key: 'gold',
