@@ -8,7 +8,7 @@
 | ระบบ | เวอร์ชัน | ดาวน์โหลด |
 |---|---|---|
 | Android 7 ขึ้นไป | 1.3.0 | [**Clover-Cash.apk**](https://github.com/mengyou555/Clover-Cash/releases/download/v1.3.0/Clover-Cash.apk) |
-| Windows 10 / 11 | 1.1.0 | [**Clover-Cash-Setup.exe**](https://github.com/mengyou555/Clover-Cash/releases/download/v1.1.0/Clover-Cash-Setup.exe) |
+| Windows 10 / 11 | 1.3.0 | [**Clover-Cash-Setup.exe**](https://github.com/mengyou555/Clover-Cash/releases/download/v1.3.0/Clover-Cash-Setup.exe) |
 
 ทุกเวอร์ชันดูได้ที่หน้า [Releases](https://github.com/mengyou555/Clover-Cash/releases)
 
