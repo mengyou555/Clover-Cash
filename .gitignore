@@ -10,3 +10,7 @@ public/ocr
 keystore.properties
 *.jks
 *.keystore
+
+# Personal notes and IDE state: keep out of the public repo
+CLAUDE.md
+android/.idea/
