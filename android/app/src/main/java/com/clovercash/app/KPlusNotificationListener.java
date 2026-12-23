@@ -29,12 +29,15 @@ public class KPlusNotificationListener extends NotificationListenerService {
     static final String PREFS = "kplus-notifications";
     static final String KEY = "queue";
     private static final int MAX = 200;
+    /** Told right after a notification is queued, while the app is running. */
+    static volatile Runnable onQueued;
     /** Announced already, oldest first. */
     private final Set<String> spoken = new LinkedHashSet<>();
 
     /** On getting access (or reconnecting): pick up the bank notifications already in the shade. */
     @Override
     public void onListenerConnected() {
+        MoneyInVoice.prepare(this);
         try {
             StatusBarNotification[] active = getActiveNotifications();
             if (active != null) for (StatusBarNotification sbn : active) handle(sbn, false);
@@ -90,6 +93,8 @@ public class KPlusNotificationListener extends NotificationListenerService {
             item.put("title", title == null ? "" : title.toString());
             item.put("text", text.toString());
             append(this, item);
+            Runnable listener = onQueued;
+            if (listener != null) listener.run();
         } catch (Exception e) {
             Log.e(TAG, "Failed to queue bank notification", e);
         }
@@ -108,8 +113,8 @@ public class KPlusNotificationListener extends NotificationListenerService {
             if (!spoken.add(seen)) return;
             if (spoken.size() > MAX) spoken.remove(spoken.iterator().next());
             if (getCurrentInterruptionFilter() > INTERRUPTION_FILTER_ALL || !MoneyInVoice.allowedNow(this)) return;
-            // Let the bank's own sound finish first.
-            MoneyInVoice.speak(this, MoneyIn.phrase(satang), 1000, null);
+            // Right away, even over the bank's own sound: waiting for it makes the announcement feel late.
+            MoneyInVoice.speak(this, MoneyIn.phrase(satang), 0, null);
         } catch (Exception e) {
             Log.e(TAG, "Failed to announce money in", e);
         }

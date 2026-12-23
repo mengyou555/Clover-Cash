@@ -8,6 +8,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 import android.util.Log;
@@ -18,7 +19,8 @@ import java.util.Locale;
 
 /**
  * Speaks "เงินเข้า 85 บาท" with the phone's own Thai voice. The voice engine is started when needed and
- * let go when it has been quiet for a while. All state is used on the main thread only.
+ * let go when it has been quiet for a while, unless announcements are on: then it stays ready, because
+ * starting it is the slowest part. All state is used on the main thread only.
  */
 final class MoneyInVoice {
     interface Started {
@@ -39,6 +41,7 @@ final class MoneyInVoice {
     private static final class Item {
         final String text;
         final Started started;
+        boolean retried;
 
         Item(String text, Started started) {
             this.text = text;
@@ -61,6 +64,15 @@ final class MoneyInVoice {
 
     static void setOn(Context ctx, boolean on) {
         ctx.getSharedPreferences(KPlusNotificationListener.PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY, on).apply();
+        if (!on) MAIN.postDelayed(SHUTDOWN, IDLE_MS);
+    }
+
+    /** Has the voice engine ready before any money comes in, when announcements are on. */
+    static void prepare(Context context) {
+        Context ctx = context.getApplicationContext();
+        if (isOn(ctx)) MAIN.post(() -> {
+            if (tts == null) start(ctx);
+        });
     }
 
     /** Quiet when the phone is on silent or vibrate, and during calls. */
@@ -83,6 +95,7 @@ final class MoneyInVoice {
     }
 
     private static void start(Context ctx) {
+        long began = SystemClock.elapsedRealtime();
         tts = new TextToSpeech(ctx, status -> MAIN.post(() -> {
             if (tts == null) return;
             if (status != TextToSpeech.SUCCESS || tts.setLanguage(new Locale("th", "TH")) < TextToSpeech.LANG_AVAILABLE) {
@@ -101,6 +114,7 @@ final class MoneyInVoice {
                 }
             });
             ready = true;
+            Log.i(TAG, "Voice ready after " + (SystemClock.elapsedRealtime() - began) + " ms");
             drain(ctx);
         }));
     }
@@ -112,10 +126,17 @@ final class MoneyInVoice {
             if (speaking == 0) takeFocus(ctx);
             boolean ok = tts.speak(item.text, TextToSpeech.QUEUE_ADD, null, "money-in-" + utterance++) == TextToSpeech.SUCCESS;
             if (ok) speaking++;
-            else if (speaking == 0) {
-                // The engine went away (e.g. it was updated): start a new one next time.
+            else {
+                // The engine went away (e.g. it was updated or stopped to save memory).
                 dropFocus(ctx);
-                SHUTDOWN.run();
+                shutdown();
+                if (!item.retried) {
+                    // Say it, and the rest, with a new one.
+                    item.retried = true;
+                    waiting.addAll(items.subList(items.indexOf(item), items.size()));
+                    start(ctx);
+                    return;
+                }
             }
             if (item.started != null) item.started.result(ok);
             if (tts == null) {
@@ -133,7 +154,7 @@ final class MoneyInVoice {
         if (speaking > 0) return;
         dropFocus(ctx);
         MAIN.removeCallbacks(SHUTDOWN);
-        MAIN.postDelayed(SHUTDOWN, IDLE_MS);
+        if (!isOn(ctx)) MAIN.postDelayed(SHUTDOWN, IDLE_MS);
     }
 
     private static void failWaiting() {

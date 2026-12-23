@@ -1,4 +1,4 @@
-import { Capacitor, registerPlugin } from '@capacitor/core';
+import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { db } from '../../db/db';
 import { setSetting } from '../../db/settings';
 import { accountForBank, findSlipEntry, lastEntryForParty, makeAccount } from '../../db/slips';
@@ -16,12 +16,15 @@ interface SlipScanPlugin {
   checkAccess(): Promise<{ granted: boolean }>;
   requestAccess(): Promise<{ granted: boolean }>;
   listSince(opts: { since: number; limit: number }): Promise<{ items: { path: string; added: number; mimeType?: string }[] }>;
+  addListener(event: 'photosChanged', cb: () => void): Promise<PluginListenerHandle>;
 }
 const SlipScan = registerPlugin<SlipScanPlugin>('SlipScan');
 
 export const autoScanSupported = () => Capacitor.getPlatform() === 'android';
 export const slipAccessGranted = async () => (await SlipScan.checkAccess()).granted;
 export const requestPhotoAccess = async () => (await SlipScan.requestAccess()).granted;
+/** Calls back when the gallery changes while the app is running (watched from the first scan on). */
+export const onPhotosChanged = (cb: () => void) => SlipScan.addListener('photosChanged', cb);
 
 export type ImportOutcome = 'saved' | 'inbox' | 'skipped';
 

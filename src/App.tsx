@@ -23,8 +23,8 @@ import { backupReminderDue, runAutoBackup } from './lib/autoBackup';
 import { popBack, pushBack } from './lib/backStack';
 import { syncDailyReminder } from './lib/notifications';
 import { onSlipShared, slipShareSupported, takeSharedSlip } from './lib/slip/share';
-import { autoScanSupported, runSlipScan, slipAccessGranted } from './lib/slip/autoImport';
-import { kplusAccessGranted, runBankImport } from './lib/kplusIncome';
+import { autoScanSupported, onPhotosChanged, runSlipScan, slipAccessGranted } from './lib/slip/autoImport';
+import { kplusAccessGranted, onBankNotificationQueued, runBankImport } from './lib/kplusIncome';
 import { syncRecurringBackground } from './lib/recurringBackground';
 import type { SlipReading } from './lib/slip/readSlip';
 import { signedAmount } from './lib/ledger';
@@ -176,13 +176,25 @@ function useLimitAlerts(show: (text: string) => void) {
   }, [limits, show, t]);
 }
 
-/** Gallery auto-import: on start, on returning to the app, and every 30 seconds while open. */
+/**
+ * Bank notification and gallery auto-import: on start, on returning to the app, as soon as Android reports
+ * a new notification or photo, and every 30 seconds while open in case a report was missed.
+ */
 function useSlipAutoScan(onResult: (r: { saved: number; inbox: number }) => void) {
   const handler = useRef(onResult);
   handler.current = onResult;
   useEffect(() => {
     if (!autoScanSupported()) return;
+    let cancelled = false;
+    let busy = false;
+    let again = false;
     const run = () => {
+      // Something new during a run may have come too late for it: run once more afterwards.
+      if (busy) {
+        again = true;
+        return;
+      }
+      busy = true;
       // K PLUS, MAKE and SCB "money in" notifications queued while the app was closed. They go first: a MAKE
       // slip to the user's own K PLUS turns that income into a transfer.
       runBankImport()
@@ -192,13 +204,25 @@ function useSlipAutoScan(onResult: (r: { saved: number; inbox: number }) => void
         .then((r) => r && (r.saved || r.inbox) && handler.current(r))
         .catch(() => {
           // Retried on the next tick.
+        })
+        .finally(() => {
+          busy = false;
+          if (again && !cancelled) {
+            again = false;
+            run();
+          }
         });
     };
     run();
     const id = setInterval(run, 30_000);
     const onVisible = () => document.visibilityState === 'visible' && run();
     document.addEventListener('visibilitychange', onVisible);
+    // While hidden there is nothing to show; returning to the app runs it anyway.
+    const listeners = [onBankNotificationQueued(onVisible), onPhotosChanged(onVisible)];
+    for (const l of listeners) l.catch((error) => console.error('Instant import unavailable; checking every 30 seconds.', error));
     return () => {
+      cancelled = true;
+      for (const l of listeners) l.then((handle) => handle.remove()).catch(() => undefined);
       clearInterval(id);
       document.removeEventListener('visibilitychange', onVisible);
     };

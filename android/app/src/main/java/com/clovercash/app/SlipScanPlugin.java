@@ -2,9 +2,12 @@ package com.clovercash.app;
 
 import android.Manifest;
 import android.content.ContentUris;
+import android.database.ContentObserver;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.MediaStore;
 
 import com.getcapacitor.JSArray;
@@ -35,6 +38,36 @@ import java.io.OutputStream;
     }
 )
 public class SlipScanPlugin extends Plugin {
+    /** One photo causes several changes (inserted, written, published): wait until they stop. */
+    private static final long SETTLE_MS = 800;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final Runnable changed = () -> notifyListeners("photosChanged", new JSObject());
+    private final ContentObserver observer = new ContentObserver(main) {
+        @Override
+        public void onChange(boolean selfChange) {
+            main.removeCallbacks(changed);
+            main.postDelayed(changed, SETTLE_MS);
+        }
+    };
+    private boolean watching;
+
+    /** Watches the gallery from the first scan on, so a new slip is read right away while the app is open. */
+    private void watch() {
+        if (watching) return;
+        try {
+            getContext().getContentResolver().registerContentObserver(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, observer);
+            watching = true;
+        } catch (RuntimeException e) {
+            Logger.error("SlipScan", "watching the gallery failed; the periodic scan still runs", e);
+        }
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        if (watching) getContext().getContentResolver().unregisterContentObserver(observer);
+        watching = false;
+        main.removeCallbacks(changed);
+    }
 
     private String alias() {
         return Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ? "photos" : "storage";
@@ -68,6 +101,7 @@ public class SlipScanPlugin extends Plugin {
             call.reject("no photo access");
             return;
         }
+        watch();
         long since = call.getLong("since", 0L);
         int limit = call.getInt("limit", 20);
         JSArray items = new JSArray();

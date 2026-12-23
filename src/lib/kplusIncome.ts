@@ -1,4 +1,4 @@
-import { Capacitor, registerPlugin } from '@capacitor/core';
+import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { db } from '../db/db';
 import { setSetting } from '../db/settings';
 import { accountForBank, findSlipEntry, makeAccount } from '../db/slips';
@@ -18,6 +18,7 @@ interface NotificationReaderPlugin {
   acknowledge(options: { ids: string[] }): Promise<void>;
   getSpeak(): Promise<{ on: boolean }>;
   setSpeak(options: { on: boolean }): Promise<{ on: boolean }>;
+  addListener(event: 'queued', cb: () => void): Promise<PluginListenerHandle>;
 }
 const NotificationReader = registerPlugin<NotificationReaderPlugin>('NotificationReader');
 
@@ -34,6 +35,8 @@ export interface BankNotification {
 export const kplusSupported = () => Capacitor.getPlatform() === 'android';
 export const kplusAccessGranted = async () => (await NotificationReader.checkAccess()).granted;
 export const openKPlusAccessSettings = () => NotificationReader.openSettings();
+/** Calls back as soon as a bank notification is queued while the app is running. */
+export const onBankNotificationQueued = (cb: () => void) => NotificationReader.addListener('queued', cb);
 
 /**
  * Saying the amount aloud when money comes in. Kept on the Android side, which speaks while the app is

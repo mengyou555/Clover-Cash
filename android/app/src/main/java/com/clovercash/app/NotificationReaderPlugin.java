@@ -16,6 +16,19 @@ import org.json.JSONArray;
 /** Gives the app the K PLUS, MAKE and SCB notifications queued by KPlusNotificationListener. */
 @CapacitorPlugin(name = "NotificationReader")
 public class NotificationReaderPlugin extends Plugin {
+    /** Lets the open app record the money right away instead of at its next periodic check. */
+    private final Runnable queued = () -> notifyListeners("queued", new JSObject());
+
+    @Override
+    public void load() {
+        KPlusNotificationListener.onQueued = queued;
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        // A restarted activity may already have put its own listener here.
+        if (KPlusNotificationListener.onQueued == queued) KPlusNotificationListener.onQueued = null;
+    }
 
     private boolean enabled() {
         String flat = Settings.Secure.getString(getContext().getContentResolver(), "enabled_notification_listeners");
