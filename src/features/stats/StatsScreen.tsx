@@ -4,18 +4,20 @@ import { DateTimePickerSheet } from '../../components/DateTimePickerSheet';
 import { PieChart, type PieDatum } from '../../components/PieChart';
 import { ItemAvatar } from '../../components/Icon';
 import { Segmented } from '../../components/Segmented';
-import { useDayStart, useLookups, useRangeTransactions } from '../../db/queries';
+import { useDayStart, useLookups, useRangeTransactions, useTransactionsBetween } from '../../db/queries';
 import type { HistoryFilter } from '../history/HistoryScreen';
 import { useT } from '../../i18n';
 import { customRangeLabel, periodLabel } from '../../i18n/labels';
 import { startOfMonth } from '../../lib/datetime';
-import { FIT_CENTER, fitText } from '../../lib/fit';
+import { summarize } from '../../lib/ledger';
 import { formatBaht } from '../../lib/money';
 import { STATS_CHART_PALETTE, STATS_OTHER } from '../../lib/palette';
 import { categoryLabel } from '../../lib/categories';
+import { AdviceCard } from './AdviceCard';
 import { CompareView } from './CompareView';
+import { SummaryCards } from './SummaryCards';
 import { TrendView } from './TrendView';
-import { breakdown, donutSegments, FOLDED_ID, formatPct, periodRange, shiftAnchor, type Period } from '../../lib/stats';
+import { breakdown, chartSlots, donutSegments, FOLDED_ID, formatPct, periodRange, shiftAnchor, type Period } from '../../lib/stats';
 
 type Kind = 'income' | 'expense' | 'trend' | 'compare';
 /** The comparison a category was opened from, so Back from History shows it again. */
@@ -74,11 +76,13 @@ export function StatsScreen({ onDrill }: StatsScreenProps) {
   const rangeLabel = custom ? customRangeLabel(t, customFrom) : periodLabel(t, period, anchor);
   const txs = useRangeTransactions(kind === 'income' ? 'income' : 'expense', from, to);
   const { categories } = useLookups();
+  const periodTxs = useTransactionsBetween(from, to);
+  const summary = useMemo(() => summarize(periodTxs ?? []), [periodTxs]);
 
   const tipCategoryId = kind === 'income'
     ? [...categories.values()].find((c) => c.name === 'ทิป')?.id
     : undefined;
-  const { total, rows } = useMemo(() => breakdown(txs ?? [], tipCategoryId), [txs, tipCategoryId]);
+  const { rows } = useMemo(() => breakdown(txs ?? [], tipCategoryId), [txs, tipCategoryId]);
   const segments = useMemo(
     () => donutSegments(rows, (id) => categories.get(id)?.order ?? Number.MAX_SAFE_INTEGER),
     [rows, categories],
@@ -92,12 +96,14 @@ export function StatsScreen({ onDrill }: StatsScreenProps) {
     id === FOLDED_ID
       ? t('otherN', { n: foldedIds.size })
       : categoryLabel(categories.get(id), categories, t.display);
+  const slots = useMemo(
+    () => chartSlots(segments.flatMap((s) => categories.get(s.id) ?? []), STATS_CHART_PALETTE.length),
+    [segments, categories],
+  );
   const chartColor = (id: string) => {
     if (id === FOLDED_ID) return STATS_OTHER;
-    const category = categories.get(id);
-    return category
-      ? STATS_CHART_PALETTE[category.order % STATS_CHART_PALETTE.length]
-      : STATS_OTHER;
+    const slot = slots.get(id);
+    return slot === undefined ? STATS_OTHER : STATS_CHART_PALETTE[slot];
   };
   const pieData: PieDatum[] = segments.map((s) => {
     const name = segmentName(s.id);
@@ -228,16 +234,16 @@ export function StatsScreen({ onDrill }: StatsScreenProps) {
         }}
       />
 
+      <SummaryCards summary={summary} />
+      {kind === 'expense' && period === 'month' && atLatest && (
+        <AdviceCard
+          dayStart={today}
+          onOpenCategory={(id) => onDrill({ categoryId: id, from, to, label: `${categoryLabel(categories.get(id), categories, t.display)} · ${rangeLabel}` })}
+        />
+      )}
+
       {/* Pie chart */}
       <section className="mt-2 flex flex-col items-center rounded-2xl bg-surface px-4 py-5">
-        <div className="mb-1 flex w-full items-center justify-between gap-3 px-1">
-          <span className="text-sm font-semibold text-muted">
-            {kind === 'income' ? t('totalIncome') : t('totalExpense')}
-          </span>
-          <span className={`font-bold tabular-nums whitespace-nowrap ${fitText(formatBaht(total), FIT_CENTER, 'text-lg')} ${kind === 'income' ? 'text-income' : 'text-expense'}`}>
-            {formatBaht(total)}
-          </span>
-        </div>
         <PieChart
           data={pieData}
           activeId={activeSegment}

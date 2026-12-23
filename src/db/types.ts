@@ -147,6 +147,14 @@ export interface RecurringRule {
   active: boolean;
 }
 
+/** The parts of an entry that a favourite fills in. */
+export type FavoriteTemplate = RecurringRule['template'];
+
+/** An entry the user pinned to fill in again, note included. */
+export interface Favorite extends FavoriteTemplate {
+  id: string;
+}
+
 export interface Settings {
   userName: string;
   /** The first-run "what's your name?" sheet was shown (saved or dismissed), so don't ask again. */
@@ -199,6 +207,8 @@ export interface Settings {
   backupRemindedAt: number;
   /** Account IDs whose individual balances are hidden in the UI. */
   hiddenBalanceAccountIds: string[];
+  /** Pinned entries, newest first. */
+  favorites: Favorite[];
 }
 
 /** A slip found by the gallery auto-import that needs the user (new party, or a doubtful read). */

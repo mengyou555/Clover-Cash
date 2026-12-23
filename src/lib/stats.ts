@@ -97,6 +97,22 @@ export interface DonutSegment {
 }
 
 /**
+ * A palette slot for each category shown together. Each takes the slot of its `order`, so its colour stays
+ * the same from month to month; when two would share one, the later category takes the next free slot.
+ */
+export function chartSlots(categories: readonly { id: string; order: number }[], size: number): Map<string, number> {
+  const slots = new Map<string, number>();
+  const used = new Set<number>();
+  for (const { id, order } of [...categories].sort((a, b) => a.order - b.order)) {
+    let slot = order % size;
+    if (used.size < size) while (used.has(slot)) slot = (slot + 1) % size;
+    used.add(slot);
+    slots.set(id, slot);
+  }
+  return slots;
+}
+
+/**
  * At most `max` donut segments: the largest `max - 1` categories plus one folded "other".
  * Segments keep each category's fixed position (its `order`) so colours sit next to the same
  * neighbours every time, and the folded segment always goes last.

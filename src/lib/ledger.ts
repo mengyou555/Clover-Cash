@@ -26,7 +26,7 @@ export interface DaySummary {
  * Hidden expenses (`notExpense`, e.g. credit top-ups) are left out of the shown expense total but
  * still count toward profit. Debt-payment principal is excluded; interest counts as expense.
  */
-export function summarize(txs: Pick<Transaction, 'type' | 'amount' | 'notExpense' | 'interestAmount'>[]): DaySummary {
+export function summarize(txs: readonly Pick<Transaction, 'type' | 'amount' | 'notExpense' | 'interestAmount'>[]): DaySummary {
   let income = 0;
   let expense = 0;
   let hidden = 0;

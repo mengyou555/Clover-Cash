@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { ArrowDownLeft, ArrowUpRight, ChevronDown, Coins, Link2, Receipt, Repeat, Tag as TagIcon, Trash2, Wallet, X, Zap, type LucideIcon } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, ChevronDown, Coins, Link2, Receipt, Repeat, Star, Tag as TagIcon, Trash2, Wallet, X, Zap, type LucideIcon } from 'lucide-react';
 import { ItemAvatar } from '../../components/Icon';
 import { BottomSheet } from '../../components/BottomSheet';
 import { Numpad } from '../../components/numpad/Numpad';
@@ -8,11 +8,12 @@ import { FIT_INPUT, fitText } from '../../lib/fit';
 import { groupDigits } from '../../lib/money';
 import { db } from '../../db/db';
 import { useAccountBalance, useEntryTemplates, useRecentNotes } from '../../db/queries';
+import { addFavorite, favoriteUsable, findFavorite, removeFavorite } from '../../db/favorites';
 import { choiceFromRule, createRule, runDueRules, updateRule, type RepeatChoice } from '../../db/recurring';
 import { useSettings } from '../../db/settings';
 import { accountForBank, findSlipEntry, lastEntryForParty, lastPaymentFor, makeAccount } from '../../db/slips';
 import { addTransaction, getAccountBalance, updateTransaction, type NewTransaction } from '../../db/transactions';
-import type { Account, Category, RecurringRule, Transaction, TransactionType } from '../../db/types';
+import type { Account, Category, Favorite, FavoriteTemplate, RecurringRule, Transaction, TransactionType } from '../../db/types';
 import { useT } from '../../i18n';
 import { pushBack } from '../../lib/backStack';
 import { KPLUS_CATEGORY } from '../../lib/kplusIncome';
@@ -25,6 +26,7 @@ import type { EntryTemplate } from '../../lib/templates';
 import { categoryLabel, orderCategories } from '../../lib/categories';
 import { DateTimeField } from './DateTimeField';
 import { TagPickerSheet } from './TagPickerSheet';
+import { FavoritesSheet } from './FavoritesSheet';
 import { NoteInput } from './NoteInput';
 import { randomPlaceholder, TYPE_TABS } from './entryConfig';
 import { PickerSheet, type PickerItem } from './PickerSheet';
@@ -88,7 +90,7 @@ export function EntryScreen({
   initialAmount = '', editing, editingRule, onClose, onSaved, onDelete, onDeleteRule, onError, slipFile, slipReading, onSlipDiscard,
 }: EntryScreenProps) {
   const t = useT();
-  const { cashAccountId, hiddenBalanceAccountIds } = useSettings();
+  const { cashAccountId, hiddenBalanceAccountIds, favorites } = useSettings();
   /** What's being edited, as a transaction-shaped source (a rule's template has the same fields). */
   const source = editing ?? editingRule?.template;
   const isEdit = !!source;
@@ -129,6 +131,8 @@ export function EntryScreen({
   );
   const [repeatOpen, setRepeatOpen] = useState(false);
   const [tagsOpen, setTagsOpen] = useState(false);
+  const [favoritesOpen, setFavoritesOpen] = useState(false);
+  const closeFavorites = useCallback(() => setFavoritesOpen(false), []);
   /** Save was pressed without a category: the picker opens; saving still waits for the user. */
   const [, setPendingSave] = useState(false);
   const saving = useRef(false);
@@ -186,6 +190,7 @@ export function EntryScreen({
     () => new Map((categories ?? []).map((category) => [category.id, category])),
     [categories],
   );
+  const accountMap = useMemo(() => new Map((accounts ?? []).map((account) => [account.id, account])), [accounts]);
   const pickerItems = useMemo(
     () => items.map((item) => {
       if (!isPL(type)) return item;
@@ -370,24 +375,74 @@ export function EntryScreen({
     continueToReceive();
   };
 
+  /** The form as a reusable entry (a rule's template, a favourite). */
+  const formTemplate = (item: Category | Account, linkedId: string | undefined): FavoriteTemplate =>
+    type === 'transfer'
+      ? { type, amount: satang, accountId: item.id, paymentAccountId: effectivePaymentId, note: note.trim(), tagIds }
+      : isPL(type)
+        ? { type, amount: satang, categoryId: item.id, accountId: linkedId, paymentAccountId: effectivePaymentId, note: note.trim(), tagIds }
+        : type === 'debt_payment'
+          ? {
+              type, amount: satang, accountId: item.id, paymentAccountId: effectivePaymentId,
+              principalAmount: principalSatang, interestAmount: interestSatang,
+              ...(interestSatang > 0 && interestCategoryId ? { categoryId: interestCategoryId } : {}),
+              note: note.trim(), tagIds,
+            }
+          : { type, amount: satang, accountId: item.id, direction, note: note.trim(), tagIds };
+
+  // A tip belongs to one customer, so a favourite keeps the amount without it.
+  const favoriteAmount = satang - (showTipInput ? tipSatang : 0);
+  const pinTemplate = selected && { ...formTemplate(selected, linkedAccountId), amount: favoriteAmount };
+  const canPin = !!pinTemplate && favoriteAmount > 0 && favoriteUsable(pinTemplate, categoryMap, accountMap)
+    && (type !== 'transfer' || !!effectivePaymentId)
+    && (type !== 'debt_payment' || (!!effectivePaymentId && interestSatang <= satang && (interestSatang === 0 || !!interestCategoryId)));
+  const pinFavorite = async () => {
+    if (!pinTemplate || !canPin) return;
+    try {
+      const added = await addFavorite(pinTemplate);
+      onError(t(added ? 'favoriteAdded' : 'favoriteExists'));
+    } catch {
+      onError(t('saveFailed'));
+    }
+  };
+  /** Editing an entry: the star shows whether it is pinned as it reads now, and toggles that. */
+  const pinned = editing && pinTemplate && findFavorite(favorites, pinTemplate);
+  const togglePin = async () => {
+    if (!pinned) return pinFavorite();
+    try {
+      await removeFavorite(pinned.id);
+      onError(t('favoriteRemoved'));
+    } catch {
+      onError(t('saveFailed'));
+    }
+  };
+  /** Fills the form from a favourite. Never saves by itself, so the price can still be changed. */
+  const applyFavorite = (f: Favorite) => {
+    changeType(f.type);
+    setAmount(satangToInput(f.amount));
+    setSelectedId(isPL(f.type) ? f.categoryId : f.accountId);
+    setLinkedAccountId(isPL(f.type) ? f.accountId : undefined);
+    setDirection(f.direction ?? 'increase');
+    setPaymentId(f.paymentAccountId);
+    paymentPicked.current = !!f.paymentAccountId;
+    afterPay.current = undefined;
+    setInterestAmount(f.interestAmount ? satangToInput(f.interestAmount) : '');
+    setInterestCategoryId(f.type === 'debt_payment' ? f.categoryId : undefined);
+    setTipAmount('');
+    setTipEnabled(false);
+    setTipEntryPending(false);
+    setAmountTarget('amount');
+    setNote(f.note);
+    setTagIds((f.tagIds ?? []).filter((id) => tags.some((tag) => tag.id === id)));
+    setFavoritesOpen(false);
+  };
+
   /** Rule mode: saves the rule's template and schedule (future entries only). */
   const saveRule = async (rule: RecurringRule, item: Category | Account, linkedId: string | undefined) => {
     if (satang <= 0 || saving.current || !repeat) return;
     saving.current = true;
     try {
-      const template = type === 'transfer'
-        ? { type, amount: satang, accountId: item.id, paymentAccountId: effectivePaymentId, note: note.trim(), tagIds }
-        : isPL(type)
-          ? { type, amount: satang, categoryId: item.id, accountId: linkedId, paymentAccountId: effectivePaymentId, note: note.trim(), tagIds }
-          : type === 'debt_payment'
-            ? {
-                type, amount: satang, accountId: item.id, paymentAccountId: effectivePaymentId,
-                principalAmount: principalSatang, interestAmount: interestSatang,
-                ...(interestSatang > 0 && interestCategoryId ? { categoryId: interestCategoryId } : {}),
-                note: note.trim(), tagIds,
-              }
-          : { type, amount: satang, accountId: item.id, direction, note: note.trim(), tagIds };
-      await updateRule(rule.id, template, repeat);
+      await updateRule(rule.id, formTemplate(item, linkedId), repeat);
       onSaved(t('ruleUpdated'));
     } catch {
       saving.current = false;
@@ -676,7 +731,32 @@ export function EntryScreen({
           <div className="flex items-center justify-between gap-2">
             <SlipButton onClick={() => slipInput.current?.click()} />
             {doubt.amount && <CheckMark />}
+            {/* Not with a slip: its reference would end up on the favourite's entry. */}
+            {!slip && (
+              <button
+                type="button"
+                onClick={() => setFavoritesOpen(true)}
+                className="flex items-center gap-1.5 rounded-full bg-surface py-2 pr-3.5 pl-3 text-sm font-semibold text-muted transition active:scale-95 active:bg-surface-2"
+              >
+                <Star size={18} />
+                {t('favorites')}
+              </button>
+            )}
           </div>
+        )}
+
+        {/* An entry being edited can be pinned; filling it from a favourite would overwrite it, so no list here. */}
+        {editing && type !== 'asset' && type !== 'liability' && (
+          <button
+            type="button"
+            onClick={togglePin}
+            disabled={!canPin && !pinned}
+            aria-pressed={!!pinned}
+            className={`flex min-h-11 items-center gap-1.5 self-end rounded-full bg-surface py-2 pr-3.5 pl-3 text-sm font-semibold transition active:scale-95 active:bg-surface-2 disabled:opacity-40 ${pinned ? 'text-accent' : 'text-muted'}`}
+          >
+            <Star size={18} fill={pinned ? 'currentColor' : 'none'} />
+            {t(pinned ? 'favoritePinned' : 'favoritePin')}
+          </button>
         )}
 
         {/* Amount (keyboard input always lands here unless a text field is focused) */}
@@ -922,7 +1002,7 @@ export function EntryScreen({
           onSave={() => (tipEntryPending ? confirmTip() : save())}
           canSave={satang > 0 && (!showTipInput || tipSatang <= satang) && (type !== 'debt_payment' || interestSatang <= satang)}
           saveLabel={tipEntryPending ? t('confirm') : undefined}
-          keyboardEnabled={!sheetOpen && !interestCategoryOpen && !paySheetOpen && !repeatOpen && !tagsOpen && !topUpAsk && !tipAskOpen}
+          keyboardEnabled={!sheetOpen && !interestCategoryOpen && !paySheetOpen && !repeatOpen && !tagsOpen && !favoritesOpen && !topUpAsk && !tipAskOpen}
         />
       </div>
 
@@ -954,6 +1034,17 @@ export function EntryScreen({
         selectedIds={tagIds}
         onToggle={(id) => setTagIds((selected) => selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id])}
         onClose={() => setTagsOpen(false)}
+      />
+
+      <FavoritesSheet
+        open={favoritesOpen}
+        favorites={favorites}
+        categories={categoryMap}
+        accounts={accountMap}
+        onPick={applyFavorite}
+        onRemove={(f) => removeFavorite(f.id).catch(() => onError(t('saveFailed')))}
+        onAdd={canPin ? pinFavorite : undefined}
+        onClose={closeFavorites}
       />
 
       <PickerSheet

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { db } from './db';
-import { resetMonthlyGoal, setMonthlyGoal } from './monthlyGoals';
+import { resetMonthlyGoal, setMonthlyGoal, goalsForMonths } from './monthlyGoals';
 import { resetWeeklyGoal, setTimedGoal, startOfWeek } from './timedGoals';
 import { recalculateAll } from './queries';
 import { addTransaction, deleteTransaction, updateTransaction } from './transactions';
@@ -110,5 +110,13 @@ describe('monthly goals', () => {
     expect(deleted.month.net).toBe(160_000);
     expect(deleted.today.net).toBe(10_000);
     expect(deleted.balances).toMatchObject({ cash: 260_000, liabilities: 200_000 });
+  });
+
+  it('gives each month the goal that applied then', async () => {
+    const at = (m: number) => new Date(2026, m - 1, 1).getTime();
+    await setMonthlyGoal(500_000, at(9));
+    await setMonthlyGoal(800_000, at(11));
+    await setMonthlyGoal(0, at(12));
+    expect(await goalsForMonths([8, 9, 10, 11, 12].map(at))).toEqual([undefined, 500_000, 500_000, 800_000, undefined]);
   });
 });

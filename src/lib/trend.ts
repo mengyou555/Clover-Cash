@@ -1,6 +1,6 @@
 import type { Satang, Transaction } from '../db/types';
 import { startOfMonth } from './datetime';
-import { summarize } from './ledger';
+import { summarize, type DaySummary } from './ledger';
 
 export interface TrendMonth {
   /** Start of the month (epoch ms). */
@@ -8,6 +8,17 @@ export interface TrendMonth {
   income: Satang;
   expense: Satang;
   net: Satang;
+}
+
+/** The whole stretch added up. */
+export function summarizeMonths(data: readonly TrendMonth[]): DaySummary {
+  return data.reduce((s, m) => ({ income: s.income + m.income, expense: s.expense + m.expense, net: s.net + m.net }), { income: 0, expense: 0, net: 0 });
+}
+
+/** Drops the empty months before the first entry, but keeps at least `min` months. */
+export function trimEmptyStart(data: TrendMonth[], min = 3): TrendMonth[] {
+  const first = data.findIndex((m) => m.income || m.expense || m.net);
+  return data.slice(Math.max(0, Math.min(first < 0 ? data.length : first, data.length - min)));
 }
 
 /** Income / counted expense / net for each of the `months` months ending with the one containing `now`, oldest first. */

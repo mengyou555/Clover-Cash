@@ -42,6 +42,11 @@ export async function resetMonthlyGoal(resetAt: number | undefined, now = Date.n
   });
 }
 
+/** The goal that applied in each month, for charts; undefined where there was none. */
+export function goalsForMonths(months: readonly number[]): Promise<(Satang | undefined)[]> {
+  return Promise.all(months.map(async (month) => (await currentMonthlyGoal(month))?.targetAmount || undefined));
+}
+
 export function useMonthlyGoalRow(now: number): MonthlyGoal | undefined {
   const date = new Date(now);
   const id = monthlyGoalId(date.getFullYear(), date.getMonth() + 1);

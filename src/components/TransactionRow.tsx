@@ -23,11 +23,13 @@ interface TransactionRowProps {
   tags?: Map<string, Tag>;
   /** Show this signed amount instead (e.g. the effect on one account in its history). */
   amount?: Satang;
+  /** The account's balance right after this entry (account history). */
+  balanceAfter?: Satang;
   /** Makes the time tappable (History: change the date/time without opening the editor). */
   onTimeTap?: () => void;
 }
 
-export function TransactionRow({ tx, categories, accounts, tags, amount, onTimeTap }: TransactionRowProps) {
+export function TransactionRow({ tx, categories, accounts, tags, amount, balanceAfter, onTimeTap }: TransactionRowProps) {
   const t = useT();
   const category = tx.categoryId ? categories.get(tx.categoryId) : undefined;
   const account = tx.accountId ? accounts.get(tx.accountId) : undefined;
@@ -106,8 +108,11 @@ export function TransactionRow({ tx, categories, accounts, tags, amount, onTimeT
           </div>
         )}
       </div>
-      <span className={`font-semibold tabular-nums ${amount === undefined ? AMOUNT_COLOR[tx.type] : amount < 0 ? 'text-expense' : 'text-income'}`}>
+      <span className={`text-right font-semibold tabular-nums ${amount === undefined ? AMOUNT_COLOR[tx.type] : amount < 0 ? 'text-expense' : 'text-income'}`}>
         {formatBaht(amount ?? signedAmount(tx), { signed: amount !== undefined || !isTransfer })}
+        {balanceAfter !== undefined && (
+          <span className="block text-xs font-normal text-muted">{t('balanceShort', { amount: formatBaht(balanceAfter) })}</span>
+        )}
       </span>
     </div>
   );

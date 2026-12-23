@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CalendarX, ChevronLeft, ChevronRight, ListFilter, Search, SearchX, X } from 'lucide-react';
+import { MonthChart } from '../../components/MonthChart';
 import { DateTimePickerSheet } from '../../components/DateTimePickerSheet';
 import { SwipeToDelete } from '../../components/SwipeToDelete';
 import { TransactionRow } from '../../components/TransactionRow';
@@ -9,11 +10,13 @@ import { setTransactionTime } from '../../db/transactions';
 import type { Transaction } from '../../db/types';
 import { useT } from '../../i18n';
 import { monthLabel, yearLabel } from '../../i18n/labels';
+import { categoryTrend, categoryTrendRange } from '../../lib/accountTrend';
 import { pushBack } from '../../lib/backStack';
 import { formatDateTime, startOfMonth, weekdayName } from '../../lib/datetime';
 import { activeFilterCount, filterEntries, searchEntries, totalsBy, totalsByDay, totalsByMonth, type EntryFilter } from '../../lib/historyFilter';
 import { categoryLabel } from '../../lib/categories';
 import { groupByDay, summarize, type DaySummary } from '../../lib/ledger';
+import { hasLimit } from '../../lib/limits';
 import { FIT_SMALL, fitText } from '../../lib/fit';
 import { formatBaht } from '../../lib/money';
 import { CalendarView, calendarRange } from './CalendarView';
@@ -72,6 +75,13 @@ export function HistoryScreen({ onEdit, onDelete, filter, onClearFilter, onToast
   // Both queries always run (hooks can't be conditional); the unused one matches nothing.
   const rangeTxs = useTransactionsBetween(from, to);
   const drillTxs = useCategoryTransactions(filter?.categoryId ?? '', filter?.from ?? 0, filter?.to ?? 0);
+  // The opened category over six months, whatever period was tapped.
+  const trendRange = categoryTrendRange(filter?.to ?? thisMonth, todayStart);
+  const trendTxs = useCategoryTransactions(filter?.categoryId ?? '', trendRange.from, trendRange.to);
+  const trend = useMemo(() => categoryTrend(trendTxs ?? [], trendRange.from, trendRange.to), [trendTxs, trendRange.from, trendRange.to]);
+  const drillCategory = filter && lookups.categories.get(filter.categoryId);
+  // Only today's limit is stored, so it is compared with every month shown.
+  const drillLimit = drillCategory && hasLimit(drillCategory) ? drillCategory.monthlyLimit : undefined;
   const txs = useMemo(() => {
     if (filter) return drillTxs;
     const matched = rangeTxs && filterEntries(rangeTxs, entryFilter, lookups.categories);
@@ -231,6 +241,17 @@ export function HistoryScreen({ onEdit, onDelete, filter, onClearFilter, onToast
           </div>
         ))}
       </section>}
+
+      {filter && trend.filter((p) => p.value > 0).length > 1 && (
+        <MonthChart
+          title={t('categoryPerMonth')}
+          points={trend}
+          kind="bars"
+          color={drillCategory?.kind === 'income' ? 'text-income' : 'text-expense'}
+          targets={drillLimit ? trend.map(() => drillLimit) : undefined}
+          targetLabel={t('trendLimit')}
+        />
+      )}
 
       {inCalendar && <CalendarView month={month} todayStart={todayStart} totals={dayTotals} selected={shownDay} onSelect={(day) => {
         goTo(startOfMonth(day));

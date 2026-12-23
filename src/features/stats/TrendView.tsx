@@ -1,22 +1,26 @@
 import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { MonthChart } from '../../components/MonthChart';
 import { Segmented } from '../../components/Segmented';
 import { db } from '../../db/db';
+import { goalsForMonths } from '../../db/monthlyGoals';
 import { useT } from '../../i18n';
 import { formatMonth, startOfMonth } from '../../lib/datetime';
 import { formatBaht } from '../../lib/money';
-import { monthlyTrend, type TrendMonth } from '../../lib/trend';
+import { summarizeMonths, monthlyTrend, trimEmptyStart, type TrendMonth } from '../../lib/trend';
+import { SummaryCards } from './SummaryCards';
 
-const MONTH_OPTIONS = [3, 6] as const;
+const MONTH_OPTIONS = [3, 6, 12] as const;
 type Months = (typeof MONTH_OPTIONS)[number];
 
-/** Income vs. expense for the last 3 or 6 months: paired bars, then the same numbers as a table. */
+/** Income vs. expense for the last 3, 6 or 12 months: paired bars, what was left as a line against the monthly goal, then a table. */
 export function TrendView({ today }: { today: number }) {
   const t = useT();
   const [months, setMonths] = useState<Months>(6);
   const from = startOfMonth(today, -(months - 1));
   const txs = useLiveQuery(() => db.transactions.where('datetime').aboveOrEqual(from).toArray(), [from]);
-  const data = useMemo(() => monthlyTrend(txs ?? [], today, months), [txs, today, months]);
+  const data = useMemo(() => trimEmptyStart(monthlyTrend(txs ?? [], today, months)), [txs, today, months]);
+  const goals = useLiveQuery(() => goalsForMonths(data.map((m) => m.month)), [data]);
   const [hover, setHover] = useState<number>();
 
   return (
@@ -29,6 +33,7 @@ export function TrendView({ today }: { today: number }) {
           onChange={(n) => { setMonths(Number(n) as Months); setHover(undefined); }}
         />
       </div>
+      <SummaryCards summary={summarizeMonths(data)} />
       <section className="mt-3 rounded-2xl bg-surface px-3 pt-4 pb-3">
         <div className="mb-2 flex gap-4 px-1 text-xs font-semibold text-muted">
           <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-income" />{t('income')}</span>
@@ -36,6 +41,17 @@ export function TrendView({ today }: { today: number }) {
         </div>
         <Bars data={data} locale={t.locale} hover={hover} onHover={setHover} />
       </section>
+
+      {/* Two points don't make a trend. */}
+      {data.filter((m) => m.income || m.expense || m.net).length >= 3 && <MonthChart
+        title={t('trendNetMonthly')}
+        points={data.map((m) => ({ month: m.month, value: m.net }))}
+        kind="line"
+        zero
+        color="text-accent"
+        targets={goals}
+        targetLabel={t('trendGoal')}
+      />}
 
       {/* Table view of the same numbers, newest first */}
       <section className="mt-4 overflow-hidden rounded-2xl bg-surface">

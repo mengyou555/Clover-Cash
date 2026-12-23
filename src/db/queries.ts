@@ -6,6 +6,8 @@ import { allAccountTransactions, transactionsForAccount } from './transactions';
 import { db } from './db';
 import { buildTemplates } from '../lib/templates';
 import { categoryFamilyIds } from '../lib/categories';
+import { monthlyAdvice } from '../lib/advice';
+import { netWorthTrend } from '../lib/accountTrend';
 import { monthlyGoalId, type Account, type Category, type Tag, type Transaction, type TransactionType } from './types';
 import { currentMonthlyGoal } from './monthlyGoals';
 import { currentWeeklyGoal, startOfWeek } from './timedGoals';
@@ -227,6 +229,33 @@ export function useAccountsWithBalances() {
     const [accounts, linked] = await Promise.all([db.accounts.orderBy('order').toArray(), allAccountTransactions()]);
     return accounts.filter((a) => !a.archived).map((account) => ({ account, balance: accountBalance(account, linked) }));
   }, []);
+}
+
+/** Live assets minus debts at the end of each recent month. */
+export function useNetWorthTrend(dayStart: number) {
+  return useLiveQuery(async () => {
+    const [accounts, linked] = await Promise.all([db.accounts.toArray(), allAccountTransactions()]);
+    return netWorthTrend(accounts, linked, dayStart);
+  }, [dayStart]);
+}
+
+/** Live advice for the month containing `dayStart`. */
+export function useAdvice(dayStart: number) {
+  return useLiveQuery(async () => {
+    const [dashboard, txs, categories, accounts] = await Promise.all([
+      recalculateAll(),
+      db.transactions.where('datetime').aboveOrEqual(startOfMonth(dayStart, -3)).toArray(),
+      db.categories.toArray(),
+      db.accounts.toArray(),
+    ]);
+    return monthlyAdvice({
+      txs, accounts, today: dayStart,
+      categories: new Map(categories.map((c) => [c.id, c])),
+      assets: dashboard.balances.assets,
+      liabilities: dashboard.balances.liabilities,
+      goal: { target: dashboard.monthlyGoal, net: dashboard.monthlyNet, perDay: dashboard.dynamicDailyTarget, daysLeft: dashboard.remainingDays },
+    });
+  }, [dayStart]);
 }
 
 /** Live Total Assets / Total Liabilities / Cash Balance for the Home dashboard. */

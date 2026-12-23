@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { breakdown, donutSegments, FOLDED_ID, formatPct, periodRange, shiftAnchor } from './stats';
+import { breakdown, chartSlots, donutSegments, FOLDED_ID, formatPct, periodRange, shiftAnchor } from './stats';
 
 describe('breakdown', () => {
   it('sums per category, sorts largest first', () => {
@@ -69,6 +69,17 @@ describe('donutSegments', () => {
 
   it('does not fold when 6 or fewer', () => {
     expect(donutSegments(rows.slice(0, 6), order)).toHaveLength(6);
+  });
+});
+
+describe('chartSlots', () => {
+  it('never gives two categories in one chart the same colour', () => {
+    const slots = chartSlots([{ id: 'ninth', order: 8 }, { id: 'first', order: 0 }, { id: 'second', order: 1 }], 8);
+    expect(Object.fromEntries(slots)).toEqual({ first: 0, second: 1, ninth: 2 });
+  });
+  it('wraps past the last slot and copes with more categories than colours', () => {
+    expect(chartSlots([{ id: 'a', order: 7 }, { id: 'b', order: 15 }], 8).get('b')).toBe(0);
+    expect(chartSlots([0, 1, 2].map((order) => ({ id: String(order), order })), 2).size).toBe(3);
   });
 });
 

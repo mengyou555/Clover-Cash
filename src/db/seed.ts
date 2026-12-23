@@ -32,6 +32,7 @@ export const DEFAULT_SETTINGS: Settings = {
   scbUnknown: [],
   backupRemindedAt: 0,
   hiddenBalanceAccountIds: [],
+  favorites: [],
 };
 
 export const CASH_NAME = 'เงินสด';

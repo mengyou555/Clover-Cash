@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { RecurringRule } from '../db/types';
 import { budgetStatus, pendingRecurring } from './budget';
-import { monthlyTrend } from './trend';
+import { monthlyTrend, trimEmptyStart } from './trend';
 
 const rule = (over: Partial<RecurringRule> = {}): RecurringRule => ({
   id: 'r', frequency: 'monthly', weekdays: [], active: true,
@@ -41,6 +41,16 @@ describe('budgetStatus', () => {
   it('over budget never goes negative on safe', () => {
     const s = budgetStatus(100_000, 150_000, 0, now);
     expect(s).toMatchObject({ left: -50_000, safe: 0, perDay: 0, over: true, progress: 1 });
+  });
+});
+
+describe('trimEmptyStart', () => {
+  const m = (month: number, income: number) => ({ month, income, expense: 0, net: income });
+  it('drops only the empty months before the first entry, keeping at least three', () => {
+    expect(trimEmptyStart([m(1, 0), m(2, 0), m(3, 5), m(4, 0), m(5, 5)]).map((x) => x.month)).toEqual([3, 4, 5]);
+    expect(trimEmptyStart([m(1, 5), m(2, 0), m(3, 0), m(4, 1)])).toHaveLength(4);
+    expect(trimEmptyStart([m(1, 0), m(2, 0), m(3, 0), m(4, 1)]).map((x) => x.month)).toEqual([2, 3, 4]);
+    expect(trimEmptyStart([m(1, 0), m(2, 0), m(3, 0), m(4, 0)])).toHaveLength(3);
   });
 });
 

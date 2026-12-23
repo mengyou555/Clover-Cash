@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { AccountRows } from '../../components/AccountRows';
+import { MonthChart } from '../../components/MonthChart';
 import { PageHeader } from '../../components/PageHeader';
-import { useAccountsWithBalances } from '../../db/queries';
+import { useAccountsWithBalances, useDayStart, useNetWorthTrend } from '../../db/queries';
 import type { AccountKind, Transaction } from '../../db/types';
 import { useT } from '../../i18n';
 import { pushBack } from '../../lib/backStack';
@@ -21,6 +22,7 @@ type Page = { historyId: string } | { manage: AccountKind };
 export function AssetsScreen({ onToast, onEditTransaction }: AssetsScreenProps) {
   const t = useT();
   const all = useAccountsWithBalances() ?? [];
+  const trend = useNetWorthTrend(useDayStart()) ?? [];
   const [page, setPage] = useState<Page>();
   const back = () => setPage(undefined);
   useEffect(() => (page ? pushBack(() => setPage(undefined)) : undefined), [page]);
@@ -57,6 +59,8 @@ export function AssetsScreen({ onToast, onEditTransaction }: AssetsScreenProps) 
           </div>
         ))}
       </section>
+
+      {trend.length >= 3 && <MonthChart title={t('netWorth')} points={trend} kind="line" color="text-accent" />}
 
       {[assets, liabilities].map(({ kind, items, total }) => (
         <section key={kind} className="mt-5">
